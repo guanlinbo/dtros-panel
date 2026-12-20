@@ -1,0 +1,13 @@
+address: ":8080"
+pool_size: 6
+workers: 2
+database_url: ""
+valkey_addr: ""
+tracing: false
+smtp_port: 1025
+smtp_from: noreply@dtros.test
+rp_id: localhost
+origin: http://localhost:8080
+commission_first_bps: 1000
+commission_renew_bps: 0
+commission_hold_hours: 168

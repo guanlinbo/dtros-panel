@@ -1,0 +1,82 @@
+.m-order-link {
+  display: grid;
+  gap: 4px;
+}
+.m-wallet-in {
+  color: var(--accent);
+}
+.m-order-id,
+.m-result,
+.m-countdown {
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--bg);
+}
+.m-order-id code {
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+.m-checkout .m-order-due {
+  padding-top: 16px;
+  margin-top: auto;
+  border-top: 1px dashed var(--line);
+}
+.m-countdown {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.m-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.m-result.m-result-problem {
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+  color: var(--danger);
+}
+.m-checkout .m-result > svg.lucide {
+  width: 27px;
+  height: 27px;
+}
+.m-page .m-result p {
+  margin-top: 6px;
+  font-size: 0.93rem;
+  color: var(--text);
+}
+.m-last-check {
+  margin-top: auto;
+  color: var(--muted);
+}
+.m-refund > a {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 0;
+}
+.m-checkout .m-option:has(input:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+@media (max-width: 460px) {
+  .m-checkout .m-option {
+    padding: 12px;
+  }
+  .m-result {
+    padding: 14px;
+    gap: 9px;
+  }
+  .m-order-id code {
+    flex: 1;
+    min-width: 100px;
+  }
+  .m-checkout .m-order-id {
+    padding: 9px 10px;
+  }
+  .m-checkout .m-order-due strong {
+    font-size: 1.45rem;
+  }
+  .m-checkout .actions .btn {
+    flex: 1 1 auto;
+  }
+}

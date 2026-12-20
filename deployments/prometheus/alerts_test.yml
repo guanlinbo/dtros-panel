@@ -1,0 +1,66 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dtros-api",instance="api:8080"}'
+        values: '1 1 0 0 0 0'
+      - series: 'dtros_business_up'
+        values: '1 0 0 0 0 0 0 0'
+      - series: 'dtros_queue_jobs{state="available"}'
+        values: '0+20x20'
+      - series: 'dtros_queue_jobs{state="discarded"}'
+        values: '0 0 1'
+      - series: 'dtros_orders_paying_overdue'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'dtros_nodes{status="offline"}'
+        values: '1x10'
+      - series: 'dtros_nodes{status="online"}'
+        values: '1 1 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DtrosApiDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DtrosApiDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: dtros-api, instance: "api:8080"}
+            exp_annotations: {summary: API 抓取失败, description: "api:8080 已连续 2 分钟无法抓取。"}
+      - eval_time: 6m
+        alertname: DtrosBusinessMetricsFailing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: 业务指标查询失败, description: 数据库查询连续 5 分钟失败，其他业务告警可能失效。}
+      - eval_time: 5m
+        alertname: DtrosQueueBacklog
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DtrosQueueBacklog
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DtrosQueueBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning, state: available}
+            exp_annotations: {summary: 任务队列积压, description: "待执行任务 320 个，检查 Worker 是否运行。"}
+      - eval_time: 2m
+        alertname: DtrosJobsDiscarded
+        exp_alerts:
+          - exp_labels: {severity: warning, state: discarded}
+            exp_annotations: {summary: 24 小时内有任务被丢弃, description: "1 个任务重试耗尽，需人工排查。"}
+      - eval_time: 10m
+        alertname: DtrosPaymentsStuck
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: DtrosPaymentsStuck
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: 支付中订单超时未处理, description: "1 个订单已过期 5 分钟仍为 paying，检查定时清理任务。"}
+      - eval_time: 1m
+        alertname: DtrosNodesOffline
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: DtrosNodesOffline
+        exp_alerts:
+          - exp_labels: {severity: critical, status: offline}
+            exp_annotations: {summary: 没有在线节点, description: 所有已登记节点均离线或维护中。}

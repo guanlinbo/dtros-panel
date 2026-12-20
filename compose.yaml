@@ -1,0 +1,114 @@
+name: dtros-panel
+x-backend: &backend
+  image: dtros-panel:dev
+  environment:
+    DTROS_DATABASE_URL: postgres://dtros:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/dtros?sslmode=disable
+    DTROS_AUTH_KEYS: ${DTROS_AUTH_KEYS:?set DTROS_AUTH_KEYS in .env}
+    DTROS_TRUST_PROXY: "true"
+    DTROS_REVIEW: ${DTROS_REVIEW:-false}
+    DTROS_REQUIRE_INVITE: ${DTROS_REQUIRE_INVITE:-false}
+    DTROS_SMTP_HOST: mailpit
+    DTROS_SMTP_PLAIN: "true"
+    DTROS_ORIGIN: http://localhost:${PANEL_PORT:-8080}
+    DTROS_GOOGLE_CLIENT_ID: ${DTROS_GOOGLE_CLIENT_ID:-}
+    DTROS_GOOGLE_SECRET: ${DTROS_GOOGLE_SECRET:-}
+    DTROS_GOOGLE_REDIRECT: ${DTROS_GOOGLE_REDIRECT:-}
+    DTROS_VALKEY_ADDR: valkey:6379
+    DTROS_PAYMENT_SECRETS: ${DTROS_PAYMENT_SECRETS:-}
+    DTROS_COMMISSION_FIRST_BPS: ${DTROS_COMMISSION_FIRST_BPS:-1000}
+    DTROS_COMMISSION_RENEW_BPS: ${DTROS_COMMISSION_RENEW_BPS:-0}
+    DTROS_COMMISSION_HOLD_HOURS: ${DTROS_COMMISSION_HOLD_HOURS:-168}
+    DTROS_ATTACHMENT_DIR: /var/lib/dtros/attachments
+  restart: unless-stopped
+  stop_grace_period: 30s
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+services:
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
+    restart: unless-stopped
+  postgres:
+    image: postgres:19.0-alpine
+    environment:
+      POSTGRES_DB: dtros
+      POSTGRES_USER: dtros
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      TZ: UTC
+    volumes: ["postgres:/var/lib/postgresql"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dtros", "-d", "dtros", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes: ["cache:/data"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    <<: *backend
+    build: .
+    command: ["/app/migrate", "up"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *backend
+    command: ["/app/api"]
+    volumes:
+      - attachments:/var/lib/dtros/attachments
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  worker:
+    <<: *backend
+    command: ["/app/worker"]
+    depends_on:
+      mailpit: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ./deployments/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deployments/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+  caddy:
+    image: dtros-web:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports: ["127.0.0.1:${PANEL_PORT:-8080}:8080"]
+    volumes:
+      - caddy:/data
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+volumes:
+  attachments:
+  prometheus:
+  postgres:
+  cache:
+  caddy:

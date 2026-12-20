@@ -1,0 +1,124 @@
+.adm-node-filters,
+.adm-node-filters > div,
+.adm-node-groups,
+.adm-node-data dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.adm-node-filters {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.adm .adm-node-filters select {
+  width: auto;
+}
+.adm-node-filters b {
+  font-variant-numeric: tabular-nums;
+}
+.adm .adm-node-filters button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.adm .adm-node-title {
+  display: grid;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 10rem;
+}
+.adm .adm-node-title button:first-child {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  text-align: start;
+  min-height: 32px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.adm .adm-node-title button:first-child:hover {
+  text-decoration: underline;
+}
+.adm-node-groups > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm-node-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.adm td .adm-node-buttons {
+  min-width: 14rem;
+}
+.adm td .adm-node-buttons button {
+  padding: 6px 9px;
+}
+.adm-node-summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 1rem;
+  border-radius: 14px;
+  background: var(--bg);
+}
+.adm-node-summary > svg {
+  color: var(--accent);
+}
+.adm-node-summary strong {
+  display: block;
+  font-size: 1.08rem;
+}
+.adm-node-summary > div > span,
+.adm-node-data dt {
+  color: var(--muted);
+}
+.adm-node-data {
+  margin: 0;
+}
+.adm-node-data > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 33%) minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm-node-data > div:first-child {
+  padding-top: 0;
+}
+.adm-node-data dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.adm .adm-node-data .badge {
+  white-space: normal;
+}
+@media (max-width: 620px) {
+  .adm .adm-node-filters select,
+  .adm-node-filters > div {
+    width: 100%;
+  }
+  .adm-node-filters > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm-node-filters > div button {
+    padding-inline: 6px;
+    justify-content: space-between;
+  }
+  .adm-node-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .adm-node-summary > svg {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .adm-node-data > div,
+  .adm-modal .adm-node-buttons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

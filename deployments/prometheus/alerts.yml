@@ -1,0 +1,74 @@
+# DTROS Panel 告警规则。阈值为开发基线，上线前按容量和值班策略调整。
+groups:
+  - name: dtros-availability
+    rules:
+      - alert: DtrosApiDown
+        expr: up{job="dtros-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: API 抓取失败
+          description: "{{ $labels.instance }} 已连续 2 分钟无法抓取。"
+      - alert: DtrosBusinessMetricsFailing
+        expr: dtros_business_up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 业务指标查询失败
+          description: 数据库查询连续 5 分钟失败，其他业务告警可能失效。
+      - alert: DtrosHighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(dtros_http_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: API P95 延迟超过 1 秒
+          description: "当前 P95 为 {{ $value | humanizeDuration }}。"
+  - name: dtros-business
+    rules:
+      - alert: DtrosQueueBacklog
+        expr: dtros_queue_jobs{state="available"} > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 任务队列积压
+          description: "待执行任务 {{ $value }} 个，检查 Worker 是否运行。"
+      - alert: DtrosJobsDiscarded
+        expr: dtros_queue_jobs{state="discarded"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 24 小时内有任务被丢弃
+          description: "{{ $value }} 个任务重试耗尽，需人工排查。"
+      - alert: DtrosNotificationsFailing
+        expr: dtros_notifications{state="failed"} > 10
+        labels: {severity: warning}
+        annotations:
+          summary: 通知投递失败增多
+          description: "24 小时内 {{ $value }} 条外部通知失败，检查 SMTP。"
+      - alert: DtrosPaymentsStuck
+        expr: dtros_orders_paying_overdue > 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: 支付中订单超时未处理
+          description: "{{ $value }} 个订单已过期 5 分钟仍为 paying，检查定时清理任务。"
+      - alert: DtrosReconciliationOpen
+        expr: dtros_reconciliations_open > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: 存在未处理的对账差异
+          description: "{{ $value }} 条对账差异超过 1 小时未处理。"
+      - alert: DtrosTrafficStalled
+        expr: dtros_traffic_reports_stalled > 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: 流量报告长时间未结算
+          description: "{{ $value }} 条流量报告缺口未补齐。"
+      - alert: DtrosNodesOffline
+        expr: dtros_nodes{status="offline"} > 0 and on() dtros_nodes{status="online"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 没有在线节点
+          description: 所有已登记节点均离线或维护中。

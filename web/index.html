@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>路由管理 · DTROS Panel</title>
+<link rel="icon" href="./mark.svg">
+<link rel="stylesheet" href="./panel.css">
+<script defer src="./rules.js"></script>
+<script defer src="./panel.js"></script>
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="./mark.svg" alt="" width="36" height="36"><b>DTROS</b><span>Panel</span><button id="closeMenu" data-act="menu" aria-label="收起侧栏"></button></div>
+  <nav id="nav" aria-label="控制台"></nav>
+  <div class="spacer"></div>
+  <div id="account"></div>
+</aside>
+<button class="scrim" data-act="menu" aria-label="关闭侧栏"></button>
+<div id="shell">
+  <header id="bar"></header>
+  <main id="main"></main>
+</div>
+<dialog id="dialog" aria-labelledby="dlgTitle"></dialog>
+<div id="toast" role="status"></div>
+<noscript>请开启 JavaScript 以使用路由管理界面。</noscript>
+</body>
+</html>

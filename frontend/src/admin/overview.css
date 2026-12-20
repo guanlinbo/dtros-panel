@@ -1,0 +1,226 @@
+.adm .ov-stats .adm-stat {
+  overflow-wrap: anywhere;
+}
+.adm .ov-stats .adm-tools {
+  color: var(--muted);
+  font-size: 0.91rem;
+  gap: 0.4rem;
+}
+.adm .ov-stats .adm-tools svg {
+  flex: none;
+  box-sizing: content-box;
+  background: var(--soft);
+  border-radius: 0.75rem;
+  padding: 0.48rem;
+}
+.adm .ov-stats .adm-stat strong {
+  margin: 0.2rem 0;
+}
+.adm .ov-warnings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.4rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+  border-radius: 14px;
+  padding: 1rem 1.4rem;
+  background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.adm .ov-warnings strong {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--danger);
+}
+.adm .ov-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.adm .ov-values dt {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.adm .ov-values dd {
+  font-size: 1.07rem;
+  margin: 0.2rem 0 0;
+  font-weight: 650;
+}
+.adm .ov-trend .ov-values:first-of-type dd {
+  font-size: clamp(1.1rem, 1.55vw, 1.5rem);
+}
+.adm .ov-trend .ov-values:first-of-type > :last-child {
+  text-align: end;
+}
+.adm .ov-trend .ov-values:first-of-type > :last-child dd {
+  color: var(--accent);
+}
+.adm .ov-plot {
+  position: relative;
+  flex: 1;
+  min-height: 12rem;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 25%;
+  border-bottom: 1px solid var(--line);
+}
+.adm .ov-plot svg,
+.adm .ov-plot input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--accent);
+  margin: 0;
+  padding: 0;
+}
+.adm .ov-plot input[type='range'] {
+  opacity: 0;
+  cursor: crosshair;
+}
+.adm .ov-plot:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.adm .ov-plot i {
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: 1px dashed var(--accent);
+}
+.adm .ov-plot i::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: -4.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  width: 8px;
+  height: 8px;
+}
+.adm .ov-plot span {
+  z-index: 1;
+  pointer-events: none;
+  padding: 0.4rem 0.8rem;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.adm .ov-axis {
+  font-size: 0.8rem;
+  gap: 0.25rem;
+  margin-top: -0.5rem;
+  overflow-wrap: anywhere;
+}
+.adm .ov-today,
+.adm .ov-currency .ov-values {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.adm .ov-today {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.adm .ov-tasks {
+  gap: 0.65rem;
+  justify-content: space-between;
+}
+.adm .ov-tasks .adm-line {
+  font-size: 0.9rem;
+  gap: 0.35rem;
+}
+.adm .ov-tasks .adm-line:hover {
+  color: var(--accent);
+}
+.adm .ov-currency {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line);
+}
+.adm .ov-currency > b {
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.9rem;
+}
+.adm .ov-orders {
+  gap: 0.75rem;
+}
+.adm .ov-orders a {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.adm .ov-order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(7rem, 0.4fr);
+  align-items: center;
+  overflow-wrap: anywhere;
+  gap: 0.5rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.adm .ov-order > :nth-child(n + 3) {
+  justify-self: end;
+  text-align: end;
+}
+@media (max-width: 1050px) {
+  .adm .ov-today {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 730px) {
+  .adm .ov-currency,
+  .adm .ov-order {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.2rem 0.75rem;
+  }
+  .adm .ov-currency > b,
+  .adm .ov-currency .ov-values {
+    grid-column: 1/-1;
+  }
+  .adm .ov-currency > b {
+    justify-self: start;
+    margin-bottom: 0.8rem;
+  }
+  .adm .ov-currency .ov-values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm .ov-order > strong {
+    grid-area: 1 / 2;
+  }
+}
+@media (max-width: 570px) {
+  .adm .grid.four.ov-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+  .adm .ov-stats .adm-stat {
+    padding: 0.9rem;
+  }
+  .adm .ov-stats .adm-tools svg {
+    height: 1rem;
+    width: 1rem;
+    padding: 0.32rem;
+  }
+  .adm .ov-trend .ov-values {
+    gap: 0.6rem;
+  }
+  .adm .ov-plot {
+    min-height: 10rem;
+  }
+  .adm .ov-axis > span:nth-child(2) {
+    order: 1;
+    width: 100%;
+    text-align: center;
+  }
+}

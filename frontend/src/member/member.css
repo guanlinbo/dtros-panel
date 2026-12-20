@@ -1,0 +1,435 @@
+.m-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  overflow-wrap: anywhere;
+}
+.m-page
+  :is(.grid, .card, .page-head, .page-head > div, .m-stack, .m-stack > *, .actions > *, .m-between > *) {
+  min-width: 0;
+}
+.m-page :is(h2, h3, p, dl) {
+  margin: 0;
+}
+.m-page h2 {
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+.m-page h3 {
+  font-size: 1rem;
+}
+.m-page :is(p, small) {
+  line-height: 1.65;
+}
+.m-page :is(select, input) {
+  max-width: 100%;
+}
+.m-page .actions > :is(select, input) {
+  width: auto;
+  max-width: min(100%, 330px);
+}
+.m-page details {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+.m-page summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.4rem 0;
+}
+.m-stack,
+.m-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-self: stretch;
+  justify-content: flex-start;
+}
+.m-between,
+.m-line,
+.m-check,
+.m-find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.m-between {
+  justify-content: space-between;
+}
+.m-line {
+  gap: 7px;
+}
+.m-check {
+  cursor: pointer;
+  flex-direction: row;
+}
+.m-page :is(.m-check input, input[type='file']) {
+  width: auto;
+}
+.m-page .m-check input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.m-option {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 16px;
+}
+.m-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.m-find {
+  position: relative;
+  flex: 1 1 180px;
+  max-width: 320px;
+}
+.m-find svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+}
+.m-page .m-find input {
+  padding-left: 36px;
+  width: 100%;
+}
+.m-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 18px;
+}
+.m-plan {
+  border-top: 3px solid var(--accent);
+}
+.m-plan > .m-between:last-child {
+  margin-top: auto;
+}
+.m-amount {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(22px, 2.4vw, 32px);
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+.m-page .m-list {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
+  gap: 12px;
+  text-align: start;
+  align-items: baseline;
+}
+.m-list dt {
+  color: var(--muted);
+}
+.m-list dd {
+  text-align: end;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+.m-meter {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+  border: 0;
+  border-radius: 30px;
+  overflow: hidden;
+}
+.m-meter::-webkit-progress-bar {
+  background: var(--line);
+}
+.m-meter::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 30px;
+}
+.m-page .m-hero {
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 95% -20%, #4ef1c350, transparent 54%),
+    repeating-radial-gradient(
+      ellipse at 120% 145%,
+      transparent 0 25px,
+      #bbffeb10 26px,
+      transparent 27px
+    ),
+    linear-gradient(135deg, #063444, #095d59);
+  border: 0;
+  padding: clamp(22px, 3vw, 34px);
+}
+.m-page .m-hero :is(h2, h3, p, a:not(.btn), small, strong, b) {
+  color: inherit;
+}
+.m-hero .m-stack {
+  margin-top: auto;
+}
+.m-hero .m-meter::-webkit-progress-bar {
+  background: #ffffff30;
+}
+.m-hero .m-meter::-webkit-progress-value {
+  background: #7cf7d2;
+}
+.m-hero .btn {
+  background: #effffb;
+  color: #063444;
+  border-color: transparent;
+}
+.m-hero .badge {
+  background: #ffffff20;
+  color: #fff;
+}
+.m-skeleton {
+  padding: 1.5rem;
+  background: linear-gradient(110deg, var(--soft), var(--surface));
+  border-radius: 14px;
+  color: var(--muted);
+}
+.m-bad {
+  color: var(--danger);
+}
+.m-th {
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: none;
+  font: inherit;
+  padding: 0;
+  box-shadow: none;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.m-th:hover {
+  color: var(--accent);
+}
+.m-page .table-wrap {
+  overflow: auto;
+  max-width: 100%;
+}
+.m-page td {
+  max-width: 300px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.m-bars {
+  display: flex;
+  gap: 5px;
+  height: 142px;
+  align-items: end;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-evenly;
+  background: repeating-linear-gradient(0deg, transparent 0 34px, var(--line) 35px);
+}
+.m-bars > div {
+  flex: 1;
+  max-width: 62px;
+  background: linear-gradient(175deg, var(--accent), color-mix(in srgb, var(--accent) 55%, transparent));
+  border-radius: 4px 4px 0 0;
+}
+.m-bars > div:hover,
+.m-bars > div:focus {
+  filter: saturate(1.6);
+  outline: 2px solid var(--text);
+}
+.m-metric {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  background: var(--soft);
+  border-radius: 14px;
+}
+.m-metric b {
+  font-size: 1.25rem;
+}
+.m-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.m-qr {
+  background: #fff;
+  padding: 16px;
+  align-self: flex-start;
+  border-radius: 12px;
+}
+.m-bubble {
+  background: var(--soft);
+  border-radius: 14px 14px 2px 14px;
+  padding: 18px;
+  align-self: flex-end;
+  width: min(88%, 640px);
+}
+.m-bubble.staff {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px 14px 14px 2px;
+  align-self: flex-start;
+}
+.m-import {
+  container-type: inline-size;
+}
+.m-import .m-import-intro {
+  gap: 4px;
+}
+.m-import-first {
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.m-import-clients {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.m-import .m-import-clients button {
+  text-align: start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 16px;
+  gap: 12px;
+  border-radius: 14px;
+}
+.m-import .m-import-clients button:disabled {
+  opacity: 1;
+  color: var(--muted);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.m-import-clients button:disabled .m-client-icon {
+  filter: saturate(0.58);
+}
+.m-import-clients button:hover:not(:disabled) {
+  background: var(--soft);
+}
+.m-import-clients small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+.m-client-icon {
+  color: white;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  box-shadow: inset 0 1px 1px #ffffff60;
+}
+.m-import .m-client-icon svg.lucide {
+  width: 25px;
+  height: 25px;
+}
+.m-client-clash {
+  background: linear-gradient(140deg, #6288f9, #4144bd);
+}
+.m-client-sing-box {
+  background: linear-gradient(140deg, #294f61, #0d2130);
+}
+.m-client-surge {
+  background: linear-gradient(140deg, #1fbec8, #0767cd);
+}
+.m-import-manual {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+}
+.m-import .m-import-manual select {
+  width: auto;
+}
+.m-import-url {
+  position: relative;
+  min-width: 0;
+}
+.m-import .m-import-url input {
+  background: var(--bg);
+  padding-right: 44px;
+  height: 100%;
+  text-overflow: ellipsis;
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+}
+.m-import-url button {
+  position: absolute;
+  inset-block: 0;
+  right: 2px;
+  margin: auto;
+}
+.m-import-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.m-import-qr {
+  align-self: center;
+  max-width: 100%;
+}
+.m-import-qr svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.m-import details {
+  padding-bottom: 0;
+}
+.m-import summary {
+  color: var(--muted);
+}
+@container (max-width:775px) {
+  .m-import .m-import-clients button {
+    gap: 8px;
+    padding: 12px;
+  }
+  .m-import-manual {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+@container (max-width:660px) {
+  .m-import-clients {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:430px) {
+  .m-import-manual {
+    grid-template-columns: 1fr 1fr;
+  }
+  .m-import-manual select,
+  .m-import-url {
+    grid-column: 1/-1;
+  }
+  .m-import .m-import-manual button {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 0.88rem;
+  }
+}
+@container (max-width:270px) {
+  .m-import-manual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .m-page .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .m-page .actions > :is(input, select),
+  .m-find {
+    width: 100%;
+    max-width: 100%;
+  }
+  .m-bubble {
+    width: 96%;
+  }
+  .m-page {
+    gap: 14px;
+  }
+  .m-bars {
+    gap: 3px;
+  }
+  .m-page .m-list {
+    gap: 8px;
+  }
+  .m-amount {
+    font-size: 24px;
+  }
+}

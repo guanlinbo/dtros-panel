@@ -1,0 +1,13 @@
+*
+!frontend/package.json
+!frontend/pnpm-lock.yaml
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/index.html
+!frontend/public
+!frontend/src
+!api/sdk/schema.d.ts
+!deployments/Caddyfile
+!web
+web/tests
+web/*.md

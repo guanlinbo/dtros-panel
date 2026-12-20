@@ -1,0 +1,111 @@
+.m-page .m-start h2 {
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  letter-spacing: -0.02em;
+}
+.m-start ol {
+  display: grid;
+  list-style: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0 0;
+  padding: 0;
+}
+.m-page .m-start li a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid #cff8ed47;
+  border-radius: 16px;
+  padding: 20px;
+  background: #e3fff50b;
+  gap: 6px;
+  transition: background 0.18s;
+}
+.m-page .m-start li a:is(:hover, :focus-visible) {
+  color: white;
+  background: #b9ffe318;
+  border-color: #8fe6ce;
+  outline-color: white;
+}
+.m-start li .m-between {
+  color: #99f9dd;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  margin-bottom: 14px;
+}
+.m-start strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 1.08rem;
+}
+.m-start small {
+  opacity: 0.86;
+}
+.m-page .m-hero .m-hero-secondary {
+  border-color: #d9fff961;
+  color: white;
+  background: transparent;
+}
+.m-page .m-hero .m-hero-secondary:hover:not(:disabled) {
+  color: white;
+  background: #ffffff12;
+  border-color: white;
+}
+.m-setup-sub {
+  display: flex;
+  gap: 14px 22px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: linear-gradient(115deg, var(--soft), var(--surface) 70%);
+}
+.m-setup-sub > .m-between {
+  flex: 1 1 410px;
+  gap: 12px;
+}
+.m-setup-sub .m-line {
+  gap: 12px;
+}
+.m-setup-sub > .actions {
+  min-width: 0;
+  max-width: 100%;
+}
+.m-page .m-setup-help {
+  gap: 6px;
+}
+.m-setup-help h2 {
+  margin-bottom: 10px;
+}
+.m-setup-help p {
+  color: var(--muted);
+  max-width: 78ch;
+  margin: 6px 0 12px;
+}
+.m-setup-help details:last-child {
+  padding-bottom: 0;
+}
+.m-setup-help a {
+  width: fit-content;
+}
+@media (max-width: 780px) {
+  .m-start ol {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .m-page .m-start li a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 16px;
+    padding: 14px;
+  }
+  .m-start li .m-between {
+    flex-direction: column;
+    grid-row: span 2;
+    margin: 0;
+    gap: 3px;
+    justify-content: center;
+  }
+  .m-setup-sub > .actions {
+    width: 100%;
+  }
+}

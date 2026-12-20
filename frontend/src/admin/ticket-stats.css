@@ -1,0 +1,95 @@
+.adm-ticket-queue [aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.adm-ticket-queue #ticket-stats {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: clamp(10px, 2vw, 20px);
+}
+.adm-ticket-queue #ticket-stats p {
+  font-size: 0.88rem;
+  margin: 0.9rem 0 0.4rem;
+}
+.adm-ticket-queue .actions button[aria-pressed='true'],
+.adm-ticket-queue .actions .adm-ticket-chip,
+.adm-ticket-queue .adm-ticket-bars button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.adm-ticket-bars {
+  overflow-y: auto;
+  max-height: min(18rem, 48vh);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  padding: 5px;
+}
+.adm-ticket-bars:empty {
+  display: none;
+}
+.adm-ticket-bars button {
+  display: grid;
+  grid-template-columns: minmax(6rem, 24%) 1fr 2.5rem 4.5rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 10px;
+  min-width: 0;
+}
+.adm-ticket-bars button:hover {
+  background: var(--surface);
+}
+.adm-ticket-bars button > span:first-child {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.adm-ticket-bars small {
+  color: var(--muted);
+}
+.adm-ticket-track,
+.adm-ticket-track i {
+  height: 8px;
+  background: var(--line);
+  border-radius: 5px;
+  display: block;
+}
+.adm-ticket-track i {
+  background: var(--accent);
+}
+.adm .adm-quick-replies {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.adm .adm-quick-replies button {
+  font-size: 0.9rem;
+  padding: 6px 10px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--soft);
+}
+@media (max-width: 650px) {
+  .adm-ticket-queue #ticket-stats .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .adm-ticket-queue #ticket-stats .actions button {
+    padding-inline: 4px;
+    overflow-wrap: anywhere;
+  }
+  .adm-ticket-bars button {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 9px 5px;
+  }
+  .adm-ticket-track {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .adm .adm-quick-replies small {
+    width: 100%;
+  }
+}
