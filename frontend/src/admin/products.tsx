@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useUI, api, money, bytes, date, rate } from '../core'
+import { useUI, api, money, bytes, rate } from '../core'
 import { usePage, useAccess, Field, Toggle, Table, Load, Modal, ID, Secret, Head } from './kit'
 import { type Result, units, numberValue, value, label, separated, uuidOK } from './tools'
 import { NodeTable } from './NodeDetail'
@@ -42,6 +42,8 @@ function PlanEditor({
       renewable: f.has('renewable'),
       upgradable: f.has('upgradable'),
       reset_rule: noTime ? 'none' : value(f, 'reset_rule'),
+      // 留空表示不允许用户手动重置当期流量；0 为免费。
+      reset_price: noTime || !value(f, 'reset_price') ? undefined : units(f, 'reset_price'),
       group_ids: period === 'pack' ? [] : chosen,
       otp: value(f, 'otp'),
     }
@@ -157,6 +159,19 @@ function PlanEditor({
               <option value="anniversary">{t('每月开通日', 'Monthly anniversary')}</option>
             </select>
           </label>
+        )}
+        {!noTime && (
+          <Field
+            name="reset_price"
+            required={false}
+            inputMode="numeric"
+            pattern="[0-9]{1,19}"
+            label={t(
+              '用户手动重置价格（最小单位，留空不允许）',
+              'Manual reset price · minor units, blank disables',
+            )}
+            defaultValue={item?.reset_price ?? ''}
+          />
         )}
       </div>
       <div className="row">
@@ -421,6 +436,15 @@ export function Nodes() {
   const res = usePage<Node>('/admin/nodes', (r) => r.id)
   const [target, set] = useState<{ kind: 'rotate' | 'member' | 'mode' | 'new'; node?: Node }>()
   const [token, store] = useState<Result<'NodeCreatedResult'>>()
+  const [host, setHost] = useState('')
+  const [sni, setSNI] = useState('')
+  const domain = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+  const hostValid = domain.test(host)
+  const sniValid = sni === '' || sni === 'auto' || domain.test(sni)
+  const command =
+    token?.install_command && hostValid && sniValid
+      ? `${token.install_command} --host '${host}'` + (sni ? ` --sni '${sni}'` : '')
+      : ''
   const plans = useAccess('plans.manage'),
     routing = useAccess('routing.manage')
   const groups = usePage<Group>(plans ? '/admin/node-groups' : null, (r) => r.id)
@@ -577,6 +601,44 @@ export function Nodes() {
         >
           <ID id={token.id} />
           <Secret value={token.token} />
+          {token.install_command && (
+            <>
+              <p>
+                {t(
+                  "先把节点域名解析到 VPS 并放行 TCP 80/443 与 UDP 443，再复制命令以 root 执行。安装会自动申请 Let's Encrypt 证书（禁止自签名），默认开启 VLESS+REALITY、Hysteria2 与 AnyTLS，浏览器打开该域名看到正常网站。安装时会换发令牌，命令中的令牌随即失效。",
+                  "Point the node domain at the VPS and open TCP 80/443 and UDP 443, then run the command as root. Installing obtains a Let's Encrypt certificate (no self-signed certificates), enables VLESS+REALITY, Hysteria2 and AnyTLS, and serves a normal website on the domain. Installing renews the token, so the one in this command stops working.",
+                )}
+              </p>
+              <Field
+                label={t('节点域名', 'Node domain')}
+                value={host}
+                placeholder="hk1.example.com"
+                onChange={(e) => setHost(e.target.value.trim().toLowerCase())}
+              />
+              <Field
+                label={t(
+                  'REALITY 伪装站点（选填，留空使用节点自有网站，auto 为自动选择外部网站）',
+                  'REALITY camouflage site (optional; empty uses the node’s own website, auto picks an external site)',
+                )}
+                required={false}
+                value={sni}
+                placeholder="www.example.com"
+                onChange={(e) => setSNI(e.target.value.trim().toLowerCase())}
+              />
+              {command && <Secret value={command} />}
+              <button
+                type="button"
+                disabled={!command}
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(command)
+                    .catch(() => window.prompt(t('复制', 'Copy'), command))
+                }
+              >
+                {t('复制安装命令', 'Copy install command')}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() =>

@@ -1,0 +1,26 @@
+# 单机生产覆盖：docker compose -f compose.yaml -f compose.prod.yaml up -d
+# 由 scripts/install-panel.sh 生成 .env 后使用。公开 80/443，Caddy 自动签发证书；API 与 Worker 改用真实 SMTP（STARTTLS）。
+# PostgreSQL、Valkey 与 API 仍只在 Compose 网络内；Mailpit 仅监听宿主回环，不对外。
+x-prod-env: &prod-env
+  DTROS_ORIGIN: https://${PANEL_DOMAIN:?set PANEL_DOMAIN in .env}
+  DTROS_RP_ID: ${PANEL_DOMAIN:?set PANEL_DOMAIN in .env}
+  DTROS_SMTP_HOST: ${DTROS_SMTP_HOST:?set DTROS_SMTP_HOST in .env}
+  DTROS_SMTP_PORT: ${DTROS_SMTP_PORT:-587}
+  DTROS_SMTP_FROM: ${DTROS_SMTP_FROM:?set DTROS_SMTP_FROM in .env}
+  DTROS_SMTP_USER: ${DTROS_SMTP_USER:-}
+  DTROS_SMTP_PASSWORD: ${DTROS_SMTP_PASSWORD:-}
+  DTROS_SMTP_PLAIN: "false"
+services:
+  api:
+    environment: *prod-env
+  worker:
+    environment: *prod-env
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
+    environment:
+      PANEL_DOMAIN: ${PANEL_DOMAIN:?set PANEL_DOMAIN in .env}
+      PANEL_TLS: ${PANEL_TLS:?set PANEL_TLS in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

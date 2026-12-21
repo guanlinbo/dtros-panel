@@ -39,6 +39,19 @@ type AuditEvent struct {
 	Details   []byte             `json:"details"`
 }
 
+type BalanceAdjustment struct {
+	ID             pgtype.UUID        `json:"id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	AdminID        pgtype.UUID        `json:"admin_id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	Currency       string             `json:"currency"`
+	Amount         int64              `json:"amount"`
+	Reason         string             `json:"reason"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	RequestHash    []byte             `json:"request_hash"`
+	TransactionID  pgtype.UUID        `json:"transaction_id"`
+}
+
 type Coupon struct {
 	ID         pgtype.UUID        `json:"id"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`

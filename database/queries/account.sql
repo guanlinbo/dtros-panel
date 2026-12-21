@@ -54,6 +54,9 @@ UPDATE users SET display_name=$2 WHERE id=$1;
 -- name: ChangePassword :exec
 UPDATE users SET password_hash=$2 WHERE id=$1;
 
+-- name: MarkVerified :exec
+UPDATE users SET verified_at=now() WHERE id=$1 AND verified_at IS NULL;
+
 -- name: ChangeEmail :exec
 UPDATE users SET email=$2,verified_at=now() WHERE id=$1;
 

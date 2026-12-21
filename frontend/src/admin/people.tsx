@@ -3,6 +3,7 @@ import { api, useData, useUI, money, date } from '../core'
 import { label, query, value, uuid, type Result, type Sub } from './tools'
 import { State, Head, ID, Secret, Modal, Load, Table, Filter, useAccess, usePage, Field } from './kit'
 import { SubscriptionDetail, SubscriptionLink } from './SubscriptionDetail'
+import { AdjustBalance, CreateUser, EditUser } from './AdminTools'
 
 type Person = Result<'UsersResult'>[number]
 const transitions: Record<string, string> = { pending: 'approve', active: 'ban', banned: 'unban' }
@@ -10,7 +11,8 @@ export function People() {
   const { t } = useUI()
   const [status, setStatus] = useState(''),
     [selected, select] = useState<string[]>([]),
-    [confirm, set] = useState<Person[]>([])
+    [confirm, set] = useState<Person[]>([]),
+    [creating, create] = useState(false)
   const canManage = useAccess('users.manage')
   const res = usePage<Person>(query('/admin/users', { status }), (r) => r.id)
   const checked = res.data?.filter((r) => selected.includes(r.id)) ?? []
@@ -30,6 +32,9 @@ export function People() {
           <button className="primary" onClick={() => set(checked)}>
             {label(t, transitions[chosen])} · {checked.length}
           </button>
+        )}
+        {canManage && (
+          <button onClick={() => create(true)}>{t('新建用户', 'New account', '新建用戶')}</button>
         )}
       </Head>
       <section className="card">
@@ -84,6 +89,7 @@ export function People() {
         </Load>
         {res.nav}
       </section>
+      {creating && <CreateUser close={() => create(false)} reload={res.reload} />}
       {confirm.length > 0 && (
         <Modal
           title={label(t, transitions[confirm[0].status]) + ' · ' + confirm.length}
@@ -115,10 +121,23 @@ export function PersonDetail({ id }: { id: string }) {
   const { t } = useUI()
   const res = useData<Result<'AdminUserResult'>>('/admin/users/' + id)
   const [selected, select] = useState<Result<'AdminUserResult'>['subscriptions'][number]>()
+  const [tool, open] = useState<'edit' | 'balance'>()
+  const canManage = useAccess('users.manage'),
+    canAdjust = useAccess('finance.adjust')
   return (
     <>
       <Head title={t('用户详情', 'Account details', '用戶詳情')}>
         <a href="/admin/users">{t('返回用户管理', 'Back to users', '返回用戶管理')}</a>
+        {canManage && res.data?.profile.status !== 'closed' && (
+          <button type="button" onClick={() => open('edit')}>
+            {t('编辑资料', 'Edit profile', '編輯資料')}
+          </button>
+        )}
+        {canAdjust && (
+          <button type="button" onClick={() => open('balance')}>
+            {t('调整余额', 'Adjust balance', '調整餘額')}
+          </button>
+        )}
         <button type="button" disabled={res.loading} onClick={res.reload}>
           {t('刷新', 'Refresh', '重新整理')}
         </button>
@@ -126,6 +145,15 @@ export function PersonDetail({ id }: { id: string }) {
       <Load res={res}>
         {({ profile: p, subscriptions, balances, orders, open_tickets }) => (
           <>
+            {tool === 'edit' && <EditUser user={p} close={() => open(undefined)} reload={res.reload} />}
+            {tool === 'balance' && (
+              <AdjustBalance
+                user={p}
+                currencies={[...new Set(balances.map((b) => b.currency))]}
+                close={() => open(undefined)}
+                reload={res.reload}
+              />
+            )}
             <section className="card stack">
               <div className="adm-tools">
                 <h2>{p.display_name || t('未设置昵称', 'No display name', '未設定暱稱')}</h2>

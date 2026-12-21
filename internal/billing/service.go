@@ -23,7 +23,15 @@ type Options struct {
 	Now func() time.Time
 	// Rewards 在订单完成与退款的同一事务内处理返佣，可为空。
 	Rewards Rewards
+	// PayMinutes 为外部支付的截止分钟数，MaxDeposit 为单笔充值上限（币种最小单位）。零值取默认 30 分钟与 1000000000。
+	PayMinutes int32
+	MaxDeposit int64
 }
+
+const (
+	defaultPayMinutes = 30
+	defaultMaxDeposit = 1_000_000_000
+)
 
 // Rewards 是推广领域提供给支付流程的窄接口。
 type Rewards interface {
@@ -38,13 +46,22 @@ type Service struct {
 	secrets map[string][]byte
 	now     func() time.Time
 	rewards Rewards
+	// payMinutes 与 maxDeposit 已填入默认值。
+	payMinutes int32
+	maxDeposit int64
 }
 
 func New(pool *pgxpool.Pool, admin *auth.Service, o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Service{pool, db.New(pool), admin, o.Secrets, o.Now, o.Rewards}
+	if o.PayMinutes == 0 {
+		o.PayMinutes = defaultPayMinutes
+	}
+	if o.MaxDeposit == 0 {
+		o.MaxDeposit = defaultMaxDeposit
+	}
+	return &Service{pool, db.New(pool), admin, o.Secrets, o.Now, o.Rewards, o.PayMinutes, o.MaxDeposit}
 }
 
 func (s *Service) accrue(ctx context.Context, q *db.Queries, order ID) error {

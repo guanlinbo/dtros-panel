@@ -4,6 +4,7 @@ package tests
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -83,15 +84,31 @@ func TestNodes(t *testing.T) {
 	if len(served) != 1 || served[0].SubscriptionID != sub || served[0].Credential != feed.Credential || served[0].DeviceLimit != 2 {
 		t.Fatalf("node users %+v, feed credential %q", served, feed.Credential)
 	}
+	// 授权快照在同一只读事务中给出订阅、套餐版本与路由。
+	snapshot := func(token string) nodes.NodeConfig {
+		t.Helper()
+		return decode[nodes.NodeConfig](t, node(token, "GET", "snapshot", nil, 200))
+	}
+	if s := snapshot(hk.Token); s.NodeID != hk.ID || s.Routing == nil || len(s.Users) != 1 || s.Users[0].Credential != feed.Credential ||
+		s.Users[0].VersionID != trial.VersionID || !s.Users[0].ExpiresAt.Valid {
+		t.Fatalf("node snapshot %+v", s)
+	}
+	if s := snapshot(jp.Token); len(s.Users) != 0 || s.NodeID != jp.ID {
+		t.Fatal("snapshot of node outside group serves subscription")
+	}
+	node(admin, "GET", "snapshot", nil, 401)
 	// 三种导入地址走相同的设备槽和密钥，不允许拿到其他组的节点。
 	imports := "subscriptions/" + sub.String() + "/imports"
 	header := http.Header{"X-Device-Id": {"70a82680-d431-4f0f-9cd9-7f3fcb47727d"}}
 	c.call(t, "GET", imports, alice, nil, 400)
-	link := decode[struct {
+	type importLink struct {
 		Token     string
 		Available int
-	}](t, c.callWith(t, header, "GET", imports, alice, nil, 200))
-	if link.Available != 1 || link.Token == "" || strings.Contains(link.Token, key) {
+		Formats   map[string]int
+	}
+	link := decode[importLink](t, c.callWith(t, header, "GET", imports, alice, nil, 200))
+	if link.Available != 1 || link.Token == "" || strings.Contains(link.Token, key) ||
+		link.Formats["clash"] != 1 || link.Formats["surge"] != 1 || link.Formats["links"] != 1 || len(link.Formats) != 4 {
 		t.Fatal("import metadata")
 	}
 	checkProfile := func(format, token string, want int) {
@@ -119,12 +136,76 @@ func TestNodes(t *testing.T) {
 	checkProfile("clash", "A"+link.Token[1:], 401)
 	secondDevice := decode[struct{ Token string }](t, c.callWith(t, http.Header{"X-Device-Id": {"c91d32d6-4e54-49c1-b5c0-29f154acf202"}}, "GET", imports, alice, nil, 200))
 	checkProfile("clash", secondDevice.Token, 401)
+
+	// 节点上报端点后导出新协议，REALITY 排在首位；非法上报整体拒绝且不改动已有端点。证书由公共 CA 签发，配置中不出现跳过校验或指纹。
+	reality := body{"protocol": "vless_reality", "port": 443, "server_name": "hk-1.example.test", "reality_public_key": strings.Repeat("A", 43),
+		"reality_short_id": "0123abcd", "flow": "xtls-rprx-vision", "obfs_password": ""}
+	hy2 := body{"protocol": "hysteria2", "port": 443, "server_name": "hk-1.example.test", "reality_public_key": "", "reality_short_id": "",
+		"flow": "", "obfs_password": "obfs_1"}
+	anytls := body{"protocol": "anytls", "port": 9443, "server_name": "hk-1.example.test", "reality_public_key": "", "reality_short_id": "",
+		"flow": "", "obfs_password": ""}
+	for _, bad := range []body{
+		{"host": "", "endpoints": []body{}},
+		{"host": "10.0.0.1", "endpoints": []body{reality}},
+		{"host": "", "endpoints": []body{reality, reality}},
+		{"host": "", "endpoints": []body{{"protocol": "vless_reality", "port": 443, "server_name": "hk-1.example.test", "reality_public_key": "short",
+			"reality_short_id": "", "flow": "", "obfs_password": ""}}},
+		{"host": "", "endpoints": []body{{"protocol": "anytls", "port": 9443, "server_name": "hk-1.example.test", "reality_public_key": "",
+			"reality_short_id": "", "flow": "", "obfs_password": "x"}}},
+		{"host": "", "endpoints": []body{{"protocol": "hysteria2", "port": 443, "server_name": "203.0.113.9", "reality_public_key": "",
+			"reality_short_id": "", "flow": "", "obfs_password": ""}}},
+		{"host": "", "endpoints": []body{{"protocol": "hysteria2", "port": 443, "server_name": "hk-1.example.test", "reality_public_key": "",
+			"reality_short_id": "", "flow": "", "obfs_password": "", "certificate_sha256": strings.Repeat("ab", 32)}}},
+	} {
+		node(hk.Token, "POST", "endpoints", bad, 400)
+	}
+	node(hk.Token, "POST", "endpoints", body{"host": "", "endpoints": []body{anytls, hy2, reality}}, 200)
+	profile := c.request("GET", "subscription/import/clash/"+link.Token, "", nil).Body.String()
+	iVLESS, iHy2, iAnyTLS := strings.Index(profile, "type: vless"), strings.Index(profile, "type: hysteria2"), strings.Index(profile, "type: anytls")
+	if iVLESS < 0 || iHy2 < iVLESS || iAnyTLS < iHy2 || !strings.Contains(profile, "public-key: \""+strings.Repeat("A", 43)+"\"") ||
+		!strings.Contains(profile, "obfs-password: \"obfs_1\"") || strings.Contains(profile, "type: trojan") || !strings.Contains(profile, "server: \"192.0.2.1\"") ||
+		strings.Contains(profile, "skip-cert-verify") || strings.Contains(profile, "fingerprint: \"") {
+		t.Fatalf("clash profile with endpoints:\n%s", profile)
+	}
+	box := c.request("GET", "subscription/import/sing-box/"+link.Token, "", nil)
+	if box.Code != 200 || !strings.Contains(box.Body.String(), `"type":"anytls"`) || strings.Contains(box.Body.String(), "insecure") ||
+		strings.Contains(box.Body.String(), "certificate_public_key_sha256") {
+		t.Fatalf("sing-box profile %d %s", box.Code, box.Body.String())
+	}
+	shared := c.request("GET", "subscription/import/links/"+link.Token, "", nil)
+	decoded, _ := base64.StdEncoding.DecodeString(shared.Body.String())
+	if shared.Code != 200 || !strings.HasPrefix(string(decoded), "vless://") || strings.Count(string(decoded), "\n") != 2 ||
+		!strings.Contains(string(decoded), "hysteria2://") || strings.Contains(string(decoded), "insecure") {
+		t.Fatalf("links profile %d %q", shared.Code, decoded)
+	}
+	if w := c.request("GET", "subscription/import/surge/"+link.Token, "", nil); w.Code != 503 {
+		t.Fatalf("surge without exportable endpoints status %d", w.Code)
+	}
+	// 导入信息按格式给出可导出项数：未开启 Trojan 时 Surge 为 0，前端据此提示。
+	if again := decode[importLink](t, c.callWith(t, header, "GET", imports, alice, nil, 200)); again.Available != 3 ||
+		again.Formats["clash"] != 3 || again.Formats["sing-box"] != 3 || again.Formats["links"] != 3 || again.Formats["surge"] != 0 {
+		t.Fatalf("import formats after endpoints %+v", again)
+	}
+	node(hk.Token, "POST", "endpoints", body{"host": "hk-1.example.test", "endpoints": []body{reality}}, 200)
+	if profile = c.request("GET", "subscription/import/clash/"+link.Token, "", nil).Body.String(); strings.Contains(profile, "hysteria2") || !strings.Contains(profile, "server: \"hk-1.example.test\"") {
+		t.Fatalf("endpoints not replaced:\n%s", profile)
+	}
+	adminNodes := decode[[]nodes.AdminNode](t, c.call(t, "GET", "admin/nodes", admin, nil, 200))
+	for _, n := range adminNodes {
+		want := 0
+		if n.ID == hk.ID {
+			want = 1
+		}
+		if len(n.Protocols) != want || (want == 1 && (n.Protocols[0].Protocol != "vless_reality" || n.Protocols[0].Host != "hk-1.example.test")) {
+			t.Fatalf("admin node %s protocols %+v", n.Name, n.Protocols)
+		}
+	}
 	if len(users(jp.Token)) != 0 {
 		t.Fatal("node outside group serves subscription")
 	}
 	c.call(t, "PATCH", "admin/nodes/"+hk.ID.String(), admin, body{"maintenance": true, "multiplier_bps": 15000, "otp": next()}, 200)
 	checkProfile("clash", link.Token, 503)
-	if len(users(hk.Token)) != 0 {
+	if len(users(hk.Token)) != 0 || len(snapshot(hk.Token).Users) != 0 {
 		t.Fatal("maintenance node serves users")
 	}
 	node(hk.Token, "POST", "heartbeat", body{"load_bps": 0, "connections": 0}, 200)
@@ -320,6 +401,24 @@ func TestNodes(t *testing.T) {
 	fresh := decode[nodes.Created](t, c.call(t, "POST", "admin/nodes/"+hk.ID.String()+"/credential", admin, body{"otp": next()}, 200))
 	node(hk.Token, "POST", "heartbeat", body{"load_bps": 0, "connections": 0}, 401)
 	node(fresh.Token, "POST", "heartbeat", body{"load_bps": 0, "connections": 0}, 200)
+
+	// 令牌有效期按配置签发（默认 365 天）；心跳超时可配置：600 秒时 5 分钟未心跳仍在线，默认 120 秒则离线。
+	var days float64
+	requireOK(t, c.pool.QueryRow(ctx, "SELECT extract(epoch FROM expires_at-created_at)/86400 FROM node_credentials WHERE node_id=$1 AND revoked_at IS NULL", hk.ID).Scan(&days))
+	if days < 364.99 || days > 365.01 {
+		t.Fatalf("node token lifetime %.3f days", days)
+	}
+	exec(t, c.pool, "UPDATE nodes SET last_seen_at=now()-interval '5 minutes' WHERE name='hk-1'")
+	requireOK(t, nodes.New(c.pool, nil, c.ring, nodes.Options{OfflineSeconds: 600}).Sweep(ctx))
+	requireOK(t, c.pool.QueryRow(ctx, "SELECT status FROM nodes WHERE name='hk-1'").Scan(&status))
+	if status != "online" {
+		t.Fatalf("node offline before configured timeout: %s", status)
+	}
+	requireOK(t, c.nodes.Sweep(ctx))
+	requireOK(t, c.pool.QueryRow(ctx, "SELECT status FROM nodes WHERE name='hk-1'").Scan(&status))
+	if status != "offline" {
+		t.Fatalf("node online after default timeout: %s", status)
+	}
 }
 
 func traffic(sub, epoch auth.ID, seq, total int64, at time.Time) nodes.Report {

@@ -2,6 +2,41 @@
 
 ## 未发布
 
+- 加密备份与附件联合恢复（决策 0019）：新增 /app/seal（filippo.io/age v1.4.0，只接受 age1pq1 后量子混合公钥）、scripts/backup-encrypted.sh 与 scripts/restore-encrypted.sh。数据库与附件一并加密备份，明文不落盘，按份数保留；恢复到新库与新卷，核对每条附件记录都有同名同大小的文件。
+- 数据库连接隔离（决策 0018）：Compose 新增一次性服务 dbcerts（/app/dbcert，标准库签发私有 CA 与服务端证书），PostgreSQL 以 TLS 1.3 启动，pg_hba 拒绝明文 TCP 并要求 SCRAM；迁移器、API、Worker 与 roles 以 sslmode=verify-full 连接并带 application_name。新配置 DTROS_DATABASE_REQUIRE_TLS（Compose 为 true）使进程拒绝非 verify-full 连接串。
+- 数据库角色连接上限（DTROS_DB_*_CONN_LIMIT，默认 5、20、20）由 roles 服务设置；新增 scripts/db-rotate.sh 轮换四个数据库口令与服务端证书。
+- 修复：CI 下载固定版本 sing-box 1.14.10（校验 SHA-256）并设置 DTROS_SINGBOX，此前 nodeagent 端到端测试在 CI 跳过，覆盖率 71.65% 低于门槛；.gitignore 的 coverage* 误忽略 scripts/coverage.sh，改为只匹配仓库根目录。
+- 修复：CI 的开发环境步骤与 scripts/preview.sh 未生成三个数据库角色口令，自决策 0014 起 Compose 会拒绝启动。
+- PostgreSQL 审计日志：连接与认证、断开、DDL 与角色变更、锁等待，前缀含角色、库、进程名与来源。全部 Compose 服务日志按 10 MB × 5 轮转。
+- 余额自动续费（Goose 020，决策 0015）：Worker 每分钟为开启自动续费、24 小时内到期的订阅从钱包续费，每个到期周期至多 3 次、至多成功 1 次；失败按余额不足、套餐不可续费和其他原因归类并发站内信。新增 GET /subscriptions/{id}/renewal。
+- 管理端用户与资金工具（Goose 021，决策 0016）：代建用户（不设密码，由用户找回密码设定）、编辑资料（改邮箱撤销会话）、余额调整与人工补单。调账和补单需要新权限 finance.adjust，四个写操作都要求动态码并写审计，资金经不可变账本入账，幂等键重放返回首次结果。
+- 兑换码与手动重置流量（Goose 022，决策 0017）：管理员按批次生成余额、时长或流量兑换码，明文只返回一次，库内存摘要；用户兑换每分钟限 5 次，并发兑换按剩余次数成功。套餐版本可设 reset_price，用户可在当期重置流量，费用从余额扣除。
+- 修复：找回密码成功后为尚未验证的账户写入 verified_at。此前管理员代建的用户和被管理员改过邮箱的用户设好密码后仍是未验证状态，下单返回 403，节点也不下发。
+- 新增浏览器验收 frontend/tests/tools.spec.ts（兑换码、调账、人工补单、代建用户）。
+- make integration 超时由 4 分钟调到 6 分钟，本机耗时已到 194 秒。
+- 补充集成测试：人工补单的未知订单 404、已取消订单 409，调账未知用户 404，支付中途换渠道 409。
+
+- 节点协议端点与订阅导出：新增 node_endpoints（Goose 019）与 POST /node/endpoints。节点在快照同步后上报端点（REALITY 公钥由私钥推导），host 缺省取上报来源公网地址。Clash 与 sing-box 导出按 VLESS+REALITY、Hysteria2、AnyTLS、Trojan 顺序生成，Surge 仍只含 Trojan；未上报端点的节点沿用 trojan:// 端点。
+- 证书只用公共 CA：节点按系统根证书校验自身证书，不通过即拒绝启动；移除 selfsigned 子命令；导出配置不含 skip-cert-verify、insecure 或指纹。一键安装要求 --host 域名，缺省用 certbot 申请 Let's Encrypt 证书并在续期后重启节点。
+- REALITY 缺省回落到节点自有网站（DTROS_NODE_SITE_LISTEN、SITE_DIR）：浏览器打开 https://节点域名 看到真实证书与正常网页；外部伪装站点改为 --sni 可选。AnyTLS 默认开启，Trojan 改为 --trojan 开启。安装弹窗增加节点域名必填项。
+- 节点执行 device_limit：同一订阅同时活动的来源 IP 数，各协议合计。Trojan 准入时拒绝，sing-box 协议经本地 Clash API 连接表事后关闭超额连接。rate_bps 限速沿用各协议共用的令牌桶。
+- 节点处理 SIGHUP：证书续期后 deploy hook 执行 systemctl reload，sing-box 重载以读取新证书，节点自有网站与 Trojan 自动加载，不再重启节点进程。
+- 新增 links 订阅格式：Base64 分享链接列表，不含 insecure 或证书指纹；订阅页增加“通用订阅”入口（复制地址）。管理端节点列表返回节点自报的协议端点，节点详情显示协议、地址、端口、SNI 与上报时间。
+- 节点 UDP 转发：sing-box 的 UDP 按用户路由到桥接，桥接实现 SOCKS5 UDP ASSOCIATE，逐个数据报执行端口白名单、公网地址与路由策略，只收已发送目标的回包，双向计量限速，随授权撤销关闭。Trojan 支持 CMD 3 UDP 帧。Clash 导出为四种协议开启 udp。安装缺省目标端口加入 53。
+- 订阅移除不再重载 sing-box：桥接立即拒绝被移除订阅，配置在下次新增或 1 小时后清理，避免一次撤销中断全部用户连接。
+- 面板单机一键安装 scripts/install-panel.sh 与生产覆盖 compose.prod.yaml：Docker 官方源安装、.env 随机密钥（不覆盖已有值）、Caddy 自动证书与 HTTP 跳转、真实 SMTP、交互创建首个管理员（TOTP 二维码，凭据不落盘）。Caddy 路由拆为 deployments/routes.caddy，开发与生产共用；Compose 的 caddy 镜像可用 DTROS_WEB_IMAGE 覆盖。
+- 订阅导入信息新增 formats（各客户端格式可导出项数）。节点未开启 Trojan 时 Surge 为 0，用户导入页把 Surge 标为不可用并说明原因，不再让下载返回 503；客户端卡片改为四列或两列，避免孤行。
+- 数据库角色拆分（决策 0014）：database/roles.sql 建立 dtros_owner、dtros_migrate、dtros_app、dtros_api、dtros_worker，运行角色无 DDL、TRUNCATE、触发器管理与临时表权限，迁移记录只读；Compose 新增 roles、grants 一次性服务并要求三个角色口令；restore.sh 改为不恢复属主与授权并重新执行角色脚本；集成测试业务夹具以 dtros_api 运行。
+- 外部支付截止分钟数与单笔充值上限改为可配置：DTROS_PAY_WINDOW_MINUTES（默认 30，5 至 1440）与 DTROS_MAX_DEPOSIT（默认 1000000000，1 至 1000000000000）。
+- 补充流量分区兜底迁移的集成测试。
+- 节点令牌有效天数与心跳超时改为可配置：DTROS_NODE_TOKEN_DAYS（默认 365，1 至 3650）与 DTROS_NODE_OFFLINE_SECONDS（默认 120，45 至 3600），Compose 与 .env.example 同步。
+- Trojan 回落：认证失败或非 Trojan 连接交给自有网站，不再直接断开；安装脚本始终部署自有网站，Trojan 监听 ALPN 为 http/1.1。
+- VLESS UUID 推导移至 internal/protocol，供面板导出与节点共用。
+
+- 节点一键安装：添加节点或轮换凭证时返回 install_command，脚本自动选择 REALITY 伪装站点、下载节点程序与校验过摘要的 sing-box、换发令牌并安装 systemd 服务。新增 POST /node/credential、/node/credential/confirm、GET /node/install.sh、/node/dist/{arch}，配置项 DTROS_NODE_DIST，API 镜像内置 linux amd64 与 arm64 节点程序。
+- 节点默认只开 VLESS+REALITY 与 Hysteria2；AnyTLS 与 Trojan 需真实域名证书。DTROS_NODE_LISTEN 缺省改为空（不开启 Trojan）。节点与面板的同步间隔加入随机抖动。
+- 新增独立节点程序 cmd/node 与 GET /node/snapshot（同一只读事务给出订阅、套餐版本、到期时间与路由）。节点在本地校验快照摘要、执行路由策略、公网地址与端口限制、按订阅限速，并落盘重放流量批次。
+- 节点在进程内提供 Trojan，并以独立 sing-box（1.12 及以上，GPL-3.0，不随仓库分发）提供 VLESS+REALITY、Hysteria2 与 AnyTLS。sing-box 按 auth_user 把连接交回节点的回环 SOCKS5 桥接，所有协议共用授权与计数。新协议的订阅导出和 UDP 转发尚未实现。
 - 增加订阅导入页与首次使用引导、套餐筛选和跨页比较。更新后台运营概览，增加只读订阅详情、节点详情、当前页工单统计与快捷回复。沿用现有 API，本轮页面待验收。
 
 ## 0.11.0 独立前端与订阅导入 · 2026-12-20

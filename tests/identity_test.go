@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -22,11 +24,9 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pquerna/otp/totp"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"dtros.panel/backend/database/migrations"
 	"dtros.panel/backend/internal/auth"
 	"dtros.panel/backend/internal/billing"
 	"dtros.panel/backend/internal/nodes"
@@ -39,6 +39,7 @@ import (
 	"dtros.panel/backend/internal/platform/storage"
 	"dtros.panel/backend/internal/portal"
 	"dtros.panel/backend/internal/promotion"
+	"dtros.panel/backend/internal/redeem"
 	"dtros.panel/backend/internal/report"
 	"dtros.panel/backend/internal/subscription"
 	"dtros.panel/backend/internal/support"
@@ -85,13 +86,8 @@ func (o *mailbox) SendText(_ context.Context, address, subject, body string) err
 type body = map[string]any
 
 func setup(t *testing.T) *client {
-	pool := freshDatabase(t)
-	db := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = db.Close() }()
-	migrator, err := migrations.New(db, pool)
-	requireOK(t, err)
-	_, err = migrator.Up(t.Context())
-	requireOK(t, err)
+	// API 与 Worker 以运行角色 dtros_api 连接，迁移以 dtros_migrate 执行，与生产权限一致。
+	pool := runtimeDatabase(t)
 	key := make([]byte, 32)
 	rand.Read(key)
 	ring, err := keys.Parse(hex.EncodeToString(key))
@@ -112,7 +108,7 @@ func setup(t *testing.T) *client {
 	requireOK(t, err)
 	logs := new(bytes.Buffer)
 	api := httpapi.IdentityAPI{External: auth.External{Auth: service, Passkeys: wa}}
-	fleet := nodes.New(pool, service, ring)
+	fleet := nodes.New(pool, service, ring, nodes.Options{})
 	subs := subscription.New(pool).WithImports(ring).WithCredential(func(key auth.ID) string { return nodes.Credential(ring, key) })
 	secret := make([]byte, 32)
 	rand.Read(secret)
@@ -120,13 +116,15 @@ func setup(t *testing.T) *client {
 	pay := billing.New(pool, service, billing.Options{Secrets: map[string][]byte{"mock": secret}, Rewards: promo})
 	commerce := httpapi.CommerceAPI{Identity: api, Plans: plan.New(pool, service), Subscriptions: subs}
 	payments := httpapi.BillingAPI{Identity: api, Billing: pay}
-	nodeAPI := httpapi.NodeAPI{Identity: api, Nodes: fleet, Subscriptions: subs}
+	dist := t.TempDir()
+	requireOK(t, os.WriteFile(filepath.Join(dist, "node-linux-amd64"), []byte("node-binary"), 0o644))
+	nodeAPI := httpapi.NodeAPI{Identity: api, Nodes: fleet, Subscriptions: subs, Origin: "https://panel.example.test", Dist: dist}
 	store, err := storage.NewLocal(t.TempDir())
 	requireOK(t, err)
 	sent := &mailbox{}
 	notices := notify.New(pool, service, sent)
 	help := httpapi.SupportAPI{Identity: api, Support: support.New(pool, service, store), Notify: notices}
-	return &client{httpapi.New(slog.New(slog.NewTextHandler(logs, nil)), noop.NewTracerProvider().Tracer("test"), database.Ready(pool), api, httpapi.PortalAPI{Identity: api, Portal: portal.New(pool, service, false)}, commerce, payments, nodeAPI, httpapi.PromotionAPI{Identity: api, Promotion: promo}, help, httpapi.ReportAPI{Identity: api, Reports: report.New(pool, service)}), ch, pool, service, logs, subs, pay, secret, fleet, ring, promo, notices, sent, store}
+	return &client{httpapi.New(slog.New(slog.NewTextHandler(logs, nil)), noop.NewTracerProvider().Tracer("test"), database.Ready(pool), api, httpapi.PortalAPI{Identity: api, Portal: portal.New(pool, service, false)}, commerce, payments, nodeAPI, httpapi.PromotionAPI{Identity: api, Promotion: promo, Redeem: redeem.New(pool, service)}, help, httpapi.ReportAPI{Identity: api, Reports: report.New(pool, service)}), ch, pool, service, logs, subs, pay, secret, fleet, ring, promo, notices, sent, store}
 }
 
 func (c *client) request(method, path, access string, payload body) *httptest.ResponseRecorder {

@@ -26,8 +26,9 @@
 |用户|账户概览|`/app`|概览|本人|部分|已联调|浏览器|
 |用户|我的订阅|`/app/subscriptions`|订阅|本人|已接入|已联调|浏览器|
 |用户|订阅详情、凭证、续费与记录|`/app/subscriptions/:id`|订阅|本人|部分|已联调|试用和暂停恢复|
+|用户|手动重置流量与最近一次自动续费|`/app/subscriptions/:id`|订阅|本人|已接入|待联调|集成测试覆盖接口，浏览器待测|
 |用户|独立导入页与引导|`/app/import?sub=:id`，参数可选|订阅、订阅客户端|本人|已接入|待联调|待测|
-|用户|详情内导入订阅|`/app/subscriptions/:id`|订阅客户端|本人|部分|已联调|三种地址和二维码|
+|用户|详情内导入订阅|`/app/subscriptions/:id`|订阅客户端|本人|部分|已联调|四种地址和二维码，无可用协议的格式标为不可用|
 |用户|套餐商店|`/app/shop`|商店|本人|部分|已联调|浏览器|
 |用户|套餐详情和确认购买|`/app/shop/:id`|商店|本人|部分|已联调|试用和下单|
 |用户|流量统计|`/app/traffic`|流量|本人|部分|已接线|聚合单测|
@@ -37,6 +38,7 @@
 |支付|订单详情|`/app/orders/:id`|支付|本人|部分|已接线|共用收银台|
 |支付|收银台及支付结果|`/pay/:id`|支付|本人|部分|已联调|余额不足和取消|
 |支付|钱包、流水与充值|`/app/wallet`|钱包|本人|部分|已接线|待测|
+|支付|兑换码兑换|`/app/wallet`|钱包|本人|已接入|已联调|tools.spec：小写输入兑换、重复兑换提示|
 |支付|申请退款|`/app/tickets/new?refund=:id`|退款申请|本人|部分|已接线|待测|
 |用户|邀请推广|`/app/affiliate`|推广|本人|部分|已接线|待测|
 |用户|工单列表|`/app/tickets`|工单|本人|已接入|已接线|待测|
@@ -47,15 +49,19 @@
 |后台|运营概览|`/admin`|运营|reports.read，最近订单另需 billing.manage|部分|已联调|浏览器|
 |后台|用户与批量审核|`/admin/users`|用户管理|users.read|部分|已联调|浏览器|
 |后台|用户详情|`/admin/users/:id`|用户详情|users.read|部分|已接线|待测|
+|后台|代建用户、编辑资料与余额调整|`/admin/users`、`/admin/users/:id`|用户管理、用户详情|users.manage，调账需 finance.adjust|已接入|已联调|tools.spec：列表筛选进详情、改昵称、调账、代建|
 |后台|订阅列表|`/admin/subscriptions`|订阅管理|users.read|部分|已联调|浏览器|
 |后台|只读订阅详情弹窗|`/admin/subscriptions`、`/admin/users/:id`|订阅管理、用户详情|users.read|已接入|待联调|待测|
 |后台|套餐版本和节点组|`/admin/plans`|套餐管理|plans.manage|已接入|已联调|列表及创建表单|
+|后台|套餐版本的手动重置价格|`/admin/plans`|套餐管理|plans.manage|已接入|待联调|待测|
 |后台|节点和凭证|`/admin/nodes`|节点管理|nodes.manage|部分|已联调|浏览器|
 |后台|节点详情及本页筛选|`/admin/nodes`|节点管理、套餐管理中的节点组|nodes.manage，组名另需 plans.manage|已接入|待联调|待测|
 |后台|访问策略、版本、试算和回执|`/admin/routing`|访问策略|routing.manage|已接入|已联调|新建至发布回读|
 |后台|财务、渠道、退款和对账|`/admin/finance`|财务|billing.manage|部分|已联调|浏览器|
+|后台|人工补单|`/admin/finance`|财务|finance.adjust|已接入|已联调|tools.spec：订单详情补单后订单完成|
 |后台|报表与导出|`/admin/reports`|报表|reports.read|已接入|已联调|浏览器|
 |后台|营销推广及提现审核|`/admin/marketing`|营销|affiliate.manage|部分|已联调|浏览器|
+|后台|兑换码批次、生成与 CSV 导出|`/admin/marketing`|营销|redeem.manage|已接入|已联调|tools.spec：生成、一次性明文、CSV 下载含全部码|
 |后台|客服列表|`/admin/tickets`|客服|support.manage|已接入|已联调|浏览器|
 |后台|本页工单统计和快捷回复|`/admin/tickets`、`/admin/tickets/:id`|客服、客服详情|support.manage|已接入|待联调|待测|
 |后台|会话、分配和内部备注|`/admin/tickets/:id`|客服详情|support.manage|已接入|已接线|待测|

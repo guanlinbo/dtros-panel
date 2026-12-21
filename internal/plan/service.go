@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -38,6 +39,20 @@ type Publish struct {
 	Reset       string    `json:"reset_rule"`
 	Tier        int32     `json:"tier"`
 	Groups      []auth.ID `json:"group_ids"`
+	// ResetPrice 为用户手动重置当期流量的价格（套餐币种最小单位），为空表示不允许，"0" 表示免费。
+	ResetPrice *string `json:"reset_price,omitempty"`
+}
+
+// resetPrice 解析可选的重置价格。
+func (p Publish) resetPrice() (pgtype.Int8, bool) {
+	if p.ResetPrice == nil {
+		return pgtype.Int8{}, true
+	}
+	n, err := strconv.ParseInt(*p.ResetPrice, 10, 64)
+	if err != nil || n < 0 || strconv.FormatInt(n, 10) != *p.ResetPrice {
+		return pgtype.Int8{}, false
+	}
+	return pgtype.Int8{Int64: n, Valid: true}, true
 }
 
 func validName(s string) bool {
@@ -90,7 +105,9 @@ type Published struct {
 
 func (s *Service) Publish(ctx context.Context, a auth.Actor, proof auth.Approval, p Publish) (Published, error) {
 	var out Published
-	if !p.valid() {
+	reset, ok := p.resetPrice()
+	// 流量包与无限期套餐没有周期，不能重置。
+	if !p.valid() || !ok || (reset.Valid && (p.Period == "pack" || p.Period == "unlimited")) {
 		return out, auth.Invalid
 	}
 	err := s.admin.ManagePlans(ctx, a, proof, "plan.publish", func(q *db.Queries) (string, error) {
@@ -116,7 +133,7 @@ func (s *Service) Publish(ctx context.Context, a auth.Actor, proof auth.Approval
 				return "", err
 			}
 		}
-		version, err := q.PublishPlan(ctx, db.PublishPlanParams{PlanID: id, Revision: p.Expected + 1, Description: p.Description, Period: p.Period, PeriodCount: p.Count, Price: p.Price, Currency: p.Currency, QuotaBytes: p.Quota, DeviceLimit: p.Devices, RateBps: p.Rate, Renewable: p.Renewable, Upgradable: p.Upgradable, ResetRule: p.Reset, Tier: p.Tier})
+		version, err := q.PublishPlan(ctx, db.PublishPlanParams{PlanID: id, Revision: p.Expected + 1, Description: p.Description, Period: p.Period, PeriodCount: p.Count, Price: p.Price, Currency: p.Currency, QuotaBytes: p.Quota, DeviceLimit: p.Devices, RateBps: p.Rate, Renewable: p.Renewable, Upgradable: p.Upgradable, ResetRule: p.Reset, Tier: p.Tier, ResetPrice: reset})
 		if err != nil {
 			return "", err
 		}

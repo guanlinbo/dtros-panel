@@ -83,6 +83,11 @@ erDiagram
         uuid id PK
     }
     nodes ||--o{ node_credentials : node_id
+    node_endpoints {
+        uuid node_id PK
+        text protocol PK
+    }
+    nodes ||--o{ node_endpoints : node_id
     node_samples {
         uuid id PK
     }
@@ -217,6 +222,39 @@ erDiagram
     }
     ledger_transactions ||--o{ ledger_entries : transaction_id
     ledger_accounts ||--o{ ledger_entries : account_id
+    renewal_attempts {
+        uuid id PK
+    }
+    subscriptions ||--o{ renewal_attempts : subscription_id
+    orders |o..o| renewal_attempts : order_id
+    balance_adjustments {
+        uuid id PK
+    }
+    admins ||--o{ balance_adjustments : admin_id
+    users ||--o{ balance_adjustments : user_id
+    ledger_transactions ||--o| balance_adjustments : transaction_id
+    manual_payments {
+        uuid payment_id PK
+    }
+    payments ||--o| manual_payments : payment_id
+    orders ||--o| manual_payments : order_id
+    admins ||--o{ manual_payments : admin_id
+    redeem_batches {
+        uuid id PK
+    }
+    admins ||--o{ redeem_batches : admin_id
+    plans |o..o{ redeem_batches : plan_id
+    redeem_codes {
+        uuid id PK
+    }
+    redeem_batches ||--o{ redeem_codes : batch_id
+    redemptions {
+        uuid id PK
+    }
+    redeem_codes ||--o{ redemptions : code_id
+    users ||--o{ redemptions : user_id
+    subscriptions |o..o{ redemptions : subscription_id
+    ledger_transactions |o..o| redemptions : transaction_id
 ```
 
 ## 计量与报表

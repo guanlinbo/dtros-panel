@@ -101,7 +101,7 @@ func payload(ctx context.Context, q *db.Queries, p db.RoutingPolicy, v db.Routin
 	rows, err := q.VersionRules(ctx, v.ID)
 	out := Payload{PolicyID: p.ID, Scope: p.Scope, Target: scopeTarget(p), VersionID: v.ID, Revision: v.Revision, DefaultAction: v.DefaultAction, Rules: make([]Canonical, 0, len(rows))}
 	for _, r := range rows {
-		out.Rules = append(out.Rules, Canonical{r.Priority, r.Action, r.Kind, r.Target})
+		out.Rules = append(out.Rules, Canonical{Priority: r.Priority, Action: r.Action, Kind: r.Kind, Target: r.Target})
 	}
 	return out, err
 }
@@ -175,7 +175,7 @@ func (s *Service) Versions(ctx context.Context, a auth.Actor, policy, cursor ID)
 		}
 		v := VersionView{r, hex.EncodeToString(r.Digest), make([]Canonical, 0, len(rules))}
 		for _, x := range rules {
-			v.Rules = append(v.Rules, Canonical{x.Priority, x.Action, x.Kind, x.Target})
+			v.Rules = append(v.Rules, Canonical{Priority: x.Priority, Action: x.Action, Kind: x.Kind, Target: x.Target})
 		}
 		out = append(out, v)
 	}

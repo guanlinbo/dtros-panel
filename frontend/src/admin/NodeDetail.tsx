@@ -28,6 +28,43 @@ function Membership({ node, names }: { node: Node; names: Map<string, string> })
   )
 }
 
+const protocolNames: Record<string, string> = {
+  vless_reality: 'VLESS+REALITY',
+  hysteria2: 'Hysteria2',
+  anytls: 'AnyTLS',
+  trojan: 'Trojan',
+}
+
+// Protocols 显示节点自报的协议端点。Hysteria2 为 UDP，其余为 TCP。
+function Protocols({ node }: { node: Node }) {
+  const { t } = useUI()
+  const list = node.protocols ?? []
+  if (!list.length)
+    return (
+      <span className="muted">
+        {t(
+          '节点尚未上报，订阅只能使用登记的 Trojan 地址',
+          'Not reported yet; subscriptions use the registered Trojan address',
+        )}
+      </span>
+    )
+  return (
+    <ul className="adm-node-protocols">
+      {list.map((p) => (
+        <li key={p.protocol}>
+          <strong>{protocolNames[p.protocol] ?? p.protocol}</strong>{' '}
+          <code>
+            {p.host}:{p.port}/{p.protocol === 'hysteria2' ? 'udp' : 'tcp'}
+          </code>{' '}
+          <span className="muted">
+            SNI {p.server_name} · {date(p.reported_at)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function NodeTable({ rows, groups, labels, open }: Props) {
   const { t, timezone } = useUI()
   const [status, setStatus] = useState('')
@@ -83,6 +120,7 @@ export function NodeTable({ rows, groups, labels, open }: Props) {
             row.region,
             row.endpoint,
             row.status,
+            ...(row.protocols ?? []).map((p) => protocolNames[p.protocol] ?? p.protocol),
             ...row.tags,
             ...row.group_ids,
             ...row.group_ids.map((id) => names.get(id)),
@@ -166,6 +204,12 @@ export function NodeTable({ rows, groups, labels, open }: Props) {
               <dt>{t('连接地址', 'Endpoint')}</dt>
               <dd>
                 <Secret value={node.endpoint} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t('协议端点', 'Protocols')}</dt>
+              <dd>
+                <Protocols node={node} />
               </dd>
             </div>
             <div>

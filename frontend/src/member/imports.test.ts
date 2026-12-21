@@ -5,6 +5,10 @@ import { clientScheme, clients, deviceID, importAddress } from './imports.ts'
 test('各客户端使用相同的手动订阅地址，名称与 URL 只编码一次', () => {
   const name = '计划 A #1 + B & C'
   for (const { format } of clients) {
+    if (format === 'links') {
+      assert.equal(clientScheme(format, 'https://panel.example.test/x', name), '')
+      continue
+    }
     const address = importAddress('https://panel.example.test:4433', format, 'test_-token')
     assert.equal(
       address,

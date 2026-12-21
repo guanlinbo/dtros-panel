@@ -114,8 +114,11 @@ func TestDomainBoundaries(t *testing.T) {
 	// 渠道密钥未装载时不得处理通知。有效签名也不能绕过报文结构校验。
 	ch := decode[struct{ ID auth.ID }](t, c.call(t, "POST", "admin/payment-channels", admin, body{"name": "bounds", "secret_ref": "mock", "fee_bps": 0, "otp": next()}, 200)).ID
 	c.call(t, "PATCH", "admin/payment-channels/"+ch.String(), admin, body{"enabled": true, "otp": next()}, 200)
-	unavailable := billing.New(c.pool, c.service, billing.Options{})
+	unavailable := billing.New(c.pool, c.service, billing.Options{MaxDeposit: 100})
 	expect(t, unavailable.Callback(ctx, ch, "", "", nil), auth.Unavailable)
+	// 单笔充值上限可配置。
+	_, err = unavailable.Deposit(ctx, user, "bounded-deposit", 101, "USD")
+	expect(t, err, auth.Invalid)
 	c.notify(t, ch, billing.Event{}, "", false, 400)
 	actor, e := c.service.Authorize(ctx, admin, true)
 	requireOK(t, e)

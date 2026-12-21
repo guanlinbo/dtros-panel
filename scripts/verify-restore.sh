@@ -9,7 +9,7 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout='2min';
 DO $$
 BEGIN
-    IF (SELECT coalesce(max(version_id),0) FROM goose_db_version WHERE is_applied) <> 18
+    IF (SELECT coalesce(max(version_id),0) FROM goose_db_version WHERE is_applied) <> 22
         OR to_regclass('public.river_job') IS NULL
         OR NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='ledger_entries'::regclass
                         AND tgname='entries_balanced' AND tgenabled IN ('O','A'))

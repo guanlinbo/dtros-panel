@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowRight, WalletCards, RefreshCw } from 'lucide-react'
 import { useUI, useData, api, go, date, money, bytes, rate } from '../core'
 import { Badge, Header, label, State, Table, useAction, usePages, useSubs } from './shared'
+import { RedeemForm } from './Redeem'
 import { minor, period, type Data, type Order, type Plan, type Schema, type Sub } from './logic'
 
 function PlanFacts({ p }: { p: Plan }) {
@@ -455,6 +456,8 @@ export function Wallet() {
     order: t('消费', 'Order charge'),
     refund: t('退款', 'Refund'),
     transfer: t('佣金转入', 'Commission transfer'),
+    redeem: t('兑换码', 'Redeem code'),
+    traffic_reset: t('重置流量', 'Traffic reset'),
   }
   function describe(reason: string) {
     const [name, detail] = reason.split(':')
@@ -493,6 +496,12 @@ export function Wallet() {
             {t('查看可用与冻结佣金', 'Available and frozen commissions', '查看可用與凍結佣金')} →
           </a>
         </section>
+        <RedeemForm
+          done={() => {
+            wallet.reload()
+            q.reload()
+          }}
+        />
         <form
           className="card m-stack"
           onSubmit={(e) => {

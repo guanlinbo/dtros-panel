@@ -1,8 +1,5 @@
 name: dtros-panel
-x-backend: &backend
-  image: dtros-panel:dev
-  environment:
-    DTROS_DATABASE_URL: postgres://dtros:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/dtros?sslmode=disable
+x-env: &env
     DTROS_AUTH_KEYS: ${DTROS_AUTH_KEYS:?set DTROS_AUTH_KEYS in .env}
     DTROS_TRUST_PROXY: "true"
     DTROS_REVIEW: ${DTROS_REVIEW:-false}
@@ -10,6 +7,7 @@ x-backend: &backend
     DTROS_SMTP_HOST: mailpit
     DTROS_SMTP_PLAIN: "true"
     DTROS_ORIGIN: http://localhost:${PANEL_PORT:-8080}
+    DTROS_NODE_DIST: /app/dist
     DTROS_GOOGLE_CLIENT_ID: ${DTROS_GOOGLE_CLIENT_ID:-}
     DTROS_GOOGLE_SECRET: ${DTROS_GOOGLE_SECRET:-}
     DTROS_GOOGLE_REDIRECT: ${DTROS_GOOGLE_REDIRECT:-}
@@ -18,16 +16,39 @@ x-backend: &backend
     DTROS_COMMISSION_FIRST_BPS: ${DTROS_COMMISSION_FIRST_BPS:-1000}
     DTROS_COMMISSION_RENEW_BPS: ${DTROS_COMMISSION_RENEW_BPS:-0}
     DTROS_COMMISSION_HOLD_HOURS: ${DTROS_COMMISSION_HOLD_HOURS:-168}
+    DTROS_NODE_TOKEN_DAYS: ${DTROS_NODE_TOKEN_DAYS:-365}
+    DTROS_NODE_OFFLINE_SECONDS: ${DTROS_NODE_OFFLINE_SECONDS:-120}
+    DTROS_PAY_WINDOW_MINUTES: ${DTROS_PAY_WINDOW_MINUTES:-30}
+    DTROS_MAX_DEPOSIT: ${DTROS_MAX_DEPOSIT:-1000000000}
     DTROS_ATTACHMENT_DIR: /var/lib/dtros/attachments
+    DTROS_DATABASE_REQUIRE_TLS: "true"
+# 所有服务的容器日志按大小轮转，防止写满磁盘（决策 0018）。
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+# 各进程以独立数据库角色登录，见 database/roles.sql 与决策 0014。超级用户 dtros 只用于建角色、备份与恢复。
+x-backend: &backend
+  image: ${DTROS_IMAGE:-dtros-panel:dev}
   restart: unless-stopped
   stop_grace_period: 30s
   read_only: true
   security_opt: ["no-new-privileges:true"]
+  logging: *logging
 services:
   mailpit:
     image: axllent/mailpit:v1.35.1
     ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
     restart: unless-stopped
+    logging: *logging
+  # 签发或续签数据库私有 CA 与服务端证书，可重复执行。以 root 运行只为把服务端私钥交给 postgres 用户（70），只保留 CHOWN 能力。
+  dbcerts:
+    <<: *backend
+    user: "0:0"
+    restart: "no"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    command: ["/app/dbcert", "-ca", "/ca", "-tls", "/tls", "-trust", "/trust", "-owner", "70:70"]
+    volumes: ["dbca:/ca", "dbtls:/tls", "dbtrust:/trust"]
   postgres:
     image: postgres:19.0-alpine
     environment:
@@ -35,8 +56,39 @@ services:
       POSTGRES_USER: dtros
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       TZ: UTC
-    volumes: ["postgres:/var/lib/postgresql"]
+    # TLS 1.3 + SCRAM，明文 TCP 由 pg_hba.conf 拒绝。审计：连接、认证、断开、DDL 与角色变更、锁等待，前缀带角色、库、进程名与来源。
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/tls/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_statement=ddl
+      - -c
+      - log_lock_waits=on
+      - -c
+      - "log_line_prefix=%m [%p] %q%u@%d app=%a client=%r "
+    volumes:
+      - postgres:/var/lib/postgresql
+      - dbtls:/etc/postgresql/tls:ro
+      - ./deployments/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     restart: unless-stopped
+    logging: *logging
+    depends_on:
+      dbcerts: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "dtros", "-d", "dtros", "-h", "127.0.0.1"]
       interval: 3s
@@ -46,26 +98,62 @@ services:
     image: valkey/valkey:9.2.2-alpine
     restart: unless-stopped
     command: ["valkey-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    logging: *logging
     volumes: ["cache:/data"]
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
+  # 以超级用户执行角色脚本并设置登录口令（口令经环境变量读入，不出现在命令行）。迁移前后各运行一次。
+  roles: &roles
+    image: postgres:19.0-alpine
+    restart: "no"
+    logging: *logging
+    environment:
+      PGHOST: postgres
+      PGUSER: dtros
+      PGDATABASE: dtros
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /trust/ca.crt
+      PGAPPNAME: dtros-roles
+      DTROS_DB_MIGRATE_CONN_LIMIT: ${DTROS_DB_MIGRATE_CONN_LIMIT:-5}
+      DTROS_DB_API_CONN_LIMIT: ${DTROS_DB_API_CONN_LIMIT:-20}
+      DTROS_DB_WORKER_CONN_LIMIT: ${DTROS_DB_WORKER_CONN_LIMIT:-20}
+      DTROS_DB_MIGRATE_PASSWORD: ${DTROS_DB_MIGRATE_PASSWORD:?set DTROS_DB_MIGRATE_PASSWORD in .env}
+      DTROS_DB_API_PASSWORD: ${DTROS_DB_API_PASSWORD:?set DTROS_DB_API_PASSWORD in .env}
+      DTROS_DB_WORKER_PASSWORD: ${DTROS_DB_WORKER_PASSWORD:?set DTROS_DB_WORKER_PASSWORD in .env}
+    volumes: ["./database/roles.sql:/roles.sql:ro", "./scripts/db-roles.sh:/db-roles.sh:ro", "dbtrust:/trust:ro"]
+    command: ["sh", "/db-roles.sh"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  grants:
+    <<: *roles
+    depends_on:
+      migrate: {condition: service_completed_successfully}
   migrate:
     <<: *backend
     build: .
     command: ["/app/migrate", "up"]
     restart: "no"
+    environment:
+      <<: *env
+      DTROS_DATABASE_URL: postgres://dtros_migrate:${DTROS_DB_MIGRATE_PASSWORD:?set DTROS_DB_MIGRATE_PASSWORD in .env}@postgres:5432/dtros?sslmode=verify-full&sslrootcert=/etc/dtros/db-ca/ca.crt&application_name=dtros-migrate
+    volumes: ["dbtrust:/etc/dtros/db-ca:ro"]
     depends_on:
-      postgres: {condition: service_healthy}
+      roles: {condition: service_completed_successfully}
   api:
     <<: *backend
     command: ["/app/api"]
+    environment:
+      <<: *env
+      DTROS_DATABASE_URL: postgres://dtros_api:${DTROS_DB_API_PASSWORD:?set DTROS_DB_API_PASSWORD in .env}@postgres:5432/dtros?sslmode=verify-full&sslrootcert=/etc/dtros/db-ca/ca.crt&application_name=dtros-api
     volumes:
       - attachments:/var/lib/dtros/attachments
+      - dbtrust:/etc/dtros/db-ca:ro
     depends_on:
-      migrate: {condition: service_completed_successfully}
+      grants: {condition: service_completed_successfully}
       valkey: {condition: service_started}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
@@ -75,9 +163,13 @@ services:
   worker:
     <<: *backend
     command: ["/app/worker"]
+    environment:
+      <<: *env
+      DTROS_DATABASE_URL: postgres://dtros_worker:${DTROS_DB_WORKER_PASSWORD:?set DTROS_DB_WORKER_PASSWORD in .env}@postgres:5432/dtros?sslmode=verify-full&sslrootcert=/etc/dtros/db-ca/ca.crt&application_name=dtros-worker
+    volumes: ["dbtrust:/etc/dtros/db-ca:ro"]
     depends_on:
       mailpit: {condition: service_started}
-      migrate: {condition: service_completed_successfully}
+      grants: {condition: service_completed_successfully}
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]
@@ -88,10 +180,11 @@ services:
       - ./deployments/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api: {condition: service_healthy}
   caddy:
-    image: dtros-web:dev
+    image: ${DTROS_WEB_IMAGE:-dtros-web:dev}
     build:
       context: .
       dockerfile: Dockerfile.frontend
@@ -99,6 +192,7 @@ services:
     volumes:
       - caddy:/data
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api: {condition: service_healthy}
     healthcheck:
@@ -112,3 +206,7 @@ volumes:
   postgres:
   cache:
   caddy:
+  # 数据库 CA 私钥（只挂载给 dbcerts）、服务端私钥与证书（只给 postgres）、CA 证书（给客户端）。均可再生，无需备份。
+  dbca:
+  dbtls:
+  dbtrust:

@@ -8,8 +8,8 @@ SELECT * FROM plans WHERE id=$1 FOR UPDATE;
 SELECT coalesce(max(revision),0)::bigint FROM plan_versions WHERE plan_id=$1;
 
 -- name: PublishPlan :one
-INSERT INTO plan_versions(plan_id,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+INSERT INTO plan_versions(plan_id,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier,reset_price)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 RETURNING id;
 
 -- name: RenamePlan :exec
@@ -32,12 +32,12 @@ INSERT INTO node_groups(name) VALUES ($1) RETURNING id;
 SELECT id,name FROM node_groups WHERE sqlc.narg(cursor_id)::uuid IS NULL OR id<sqlc.narg(cursor_id)::uuid ORDER BY id DESC LIMIT 50;
 
 -- name: PlanTerms :one
-SELECT id,plan_id,name,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier
+SELECT id,plan_id,name,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier,reset_price
 FROM plan_versions WHERE id=$1;
 
 -- name: Catalog :many
 SELECT v.id AS version_id,v.plan_id,v.name,v.revision,v.description,v.period,v.period_count,v.price::text AS price,v.currency,
-v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,
+v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,v.reset_price,
 p.public,p.sort_weight,p.stock,
 ARRAY(SELECT g.group_id FROM plan_groups g WHERE g.version_id=v.id ORDER BY g.group_id)::uuid[] AS group_ids
 FROM plans p JOIN plan_versions v ON p.id=v.plan_id
@@ -49,7 +49,7 @@ ORDER BY p.sort_weight DESC,p.id DESC LIMIT 50;
 
 -- name: Versions :many
 SELECT v.id AS version_id,v.plan_id,v.name,v.revision,v.description,v.period,v.period_count,v.price::text AS price,v.currency,
-v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,
+v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,v.reset_price,
 ARRAY(SELECT g.group_id FROM plan_groups g WHERE g.version_id=v.id ORDER BY g.group_id)::uuid[] AS group_ids
 FROM plan_versions v WHERE v.plan_id=$1 AND (sqlc.narg(cursor_id)::uuid IS NULL OR v.id<sqlc.narg(cursor_id)::uuid)
 ORDER BY v.id DESC LIMIT 50;

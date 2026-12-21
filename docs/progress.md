@@ -1,6 +1,6 @@
 # 开发进度
 
-更新于 2026-12-20。当前已实现 Phase 0–10 的本地开发基线，Goose 版本 18。新工作区见[前端进度](frontend-progress.md)与[功能待办](frontend-todo.md)。下一会话先读 [AGENTS.md](../AGENTS.md) 和 [待办](TODO.md)，继续 Phase 11 生产配置隔离与数据库最小权限。节点程序与出口拦截实测、真实收款与打款、Telegram 与 Webhook 通知仍待完成。
+更新于 2026-12-21。当前已实现 Phase 0–10 的本地开发基线，Goose 版本 22。新工作区见[前端进度](frontend-progress.md)与[功能待办](frontend-todo.md)。下一会话先读 [AGENTS.md](../AGENTS.md) 和 [待办](TODO.md)，继续 Phase 11 余下的生产准入：监控通知、镜像发布与回退、公网 VPS 验证。节点程序与出口拦截实测、真实收款与打款、Telegram 与 Webhook 通知仍待完成。
 
 当前优先开发页面。独立导入页、定价与后台概览改版、订阅和节点详情、客服统计及快捷回复已写入，后续统一联调。
 
@@ -9,6 +9,90 @@
 - **Phase 0** 完成官方版本调研、开源项目行为对照、架构、ER 和数据字典。初始空仓库没有可编译目标。完成实现后对照迁移、字典与 ER，三者的 59 个业务实体名称集合一致。[技术选型](decisions/0001-stack.md) 和 [一致性决策](decisions/0002-consistency.md) 记录依据。
 - **Phase 1** API、配置、缓存连接、日志、指标与可选追踪编译成功。首轮 go test -cover ./... 通过。独立 Worker 与数据库集成在 Phase 2 联合验收。API 只暴露健康和指标。
 - **Phase 2** PostgreSQL 19 两种独立实例均跑通迁移和约束测试。Testcontainers 从空库升级到 9，重复 up 不产生步骤，回滚到 0 后确认无残留业务表，再升级。实测持久卷从 8 升到 9。路由内核可从数据库加载已发布规则。尚无管理端、节点下发或实际流量拦截。
+
+## Phase 11 加密备份与附件联合恢复（2026-12-21）
+
+依据[决策 0019](decisions/0019-encrypted-backup.md)。新增依赖 filippo.io/age v1.4.0 与 filippo.io/hpke v0.4.0（均 BSD-3-Clause，age 要求 Go 1.25+）。新增 internal/platform/seal、cmd/seal、scripts/backup-encrypted.sh、scripts/restore-encrypted.sh。没有新迁移。
+
+在 dtros-drill22 上演练（镜像重新构建，私钥只放在会话临时目录模拟离线保存）：
+
+- 首次加密备份 2.6 秒，产出 db.dump.age（约 1.0 MB）、attachments.tar.age 与 manifest，目录与文件权限 0700/0600；密文头为 mlkem768x25519 接收者；在备份目录中检索最新用户邮箱，命中 0。
+- 首次恢复即发现真实问题：演练库是从 dtros-web-check 的数据库备份载入的，附件卷没有随之迁移，7 条附件记录只有 1 个文件。联合核对报 records=7 files=1 missing=6 并失败，保留新库与新卷。这说明此前只做数据库的恢复演练无法发现附件缺失。从 dtros-web-check 附件卷（只读挂载）补齐 6 个文件后重新备份恢复，用时 5.5 秒通过，verify-restore 31/19/24/3/6/7 与源库一致，恢复卷文件 SHA-256 与源卷逐一相同，卷根目录属主 65532、权限 700。
+- 编写时两次失败：解压时归档的 ./ 条目先把目标目录改为 65532 的 0700，root 无 DAC_OVERRIDE 无法继续写入；随后 chown 之后再 chmod 缺 FOWNER。改为先 chmod、再 chown 空卷，再以 65532、无任何能力解压。
+- 拒绝路径：篡改密文而 manifest 不变，校验和不符，未建库；篡改密文并改写 manifest，age 报分块认证失败，pg_restore 单事务回滚，新库 0 张表；非接收者私钥解密失败，新库 0 张表；传统 X25519 公钥被拒，未产生输出目录；目标卷已存在时拒绝；DTROS_BACKUP_KEEP=1 时只保留最新一份。
+- 兼容性：以 go install 构建官方 age v1.4.0 CLI，解密附件包可列出文件，解密数据库得到 PGDMP 头。
+
+门禁：make check 通过；make lint 首轮 1 条 SA1019（测试中故意生成传统 X25519 密钥以验证被拒），加带理由的 nolint 后 0 issues；make vuln 无漏洞（含新依赖）；make race 通过（22 个包）；make integration 通过，211 秒；make coverage 通过，合计 86.56%。
+
+单元测试：seal 92.3%（多接收者往返 3 MiB、非接收者、截断、篡改、公钥推导、拒绝传统密钥与非 age 输入），cmd/seal 91.1%。未做大体量备份的耗时与内存测量，备份定时任务与异地同步未在真实服务器安装。
+
+## Phase 11 数据库连接隔离（2026-12-21）
+
+依据[决策 0018](decisions/0018-database-isolation.md)。新增 cmd/dbcert 与 internal/platform/dbtls（只用标准库）、deployments/postgres/pg_hba.conf、scripts/db-rotate.sh，database.Open 在 DTROS_DATABASE_REQUIRE_TLS 为真时拒绝非 verify-full 连接串，Compose 全部服务加日志轮转。没有新迁移，roles.sql 不变。
+
+在隔离项目 dtros-drill22（版本 22，已有数据）上原地升级，先备份。环境是 WSL2 上的隔离 dockerd，镜像 dtros-panel:drill22 重新构建。实测结果：
+
+- 升级：dbcerts 新签 CA 与服务端证书，postgres 因启动参数变化重建，roles、migrate（schema version 22）、grants 正常退出，全部服务健康。pg_stat_ssl 显示 dtros-api、dtros-worker 全部连接为 TLSv1.3，明文业务连接为 0。三个登录角色的 rolconnlimit 为 5、20、20。
+- 拒绝路径（从同一 Compose 网络的 psql 容器）：sslmode=disable 被 pg_hba 拒绝（no encryption）；以容器名而非 postgres 连接时主机名不匹配被拒；不用私有 CA 时证书校验失败；强制 TLS 1.2 握手失败；错误口令认证失败；用 sslmode=require 启动迁移器时进程报 “database connection must use sslmode=verify-full” 退出。
+- 连接上限：同时打开 6 个 dtros_migrate 会话，第 6 个返回 too many connections for role。
+- 审计日志：postgres 日志含 connection authorized（角色、库、application_name、TLS 版本与套件）、pg_hba 拒绝、认证失败、角色脚本的 DDL；全部容器日志中检索四个数据库口令与 DTROS_AUTH_KEYS，命中 0。容器日志驱动为 json-file，10m × 5。
+- 口令轮换：db-rotate.sh password api 用时 9.4 秒，期间每 0.5 秒探测一次 /health/ready，60 次中 2 次失败（约 1 秒不可用）。随后轮换 worker、migrate、postgres，四个旧口令全部认证失败，新口令可用，.env 保持 0600。轮换 postgres 后下次 compose up 重建了数据库容器，Worker 断连约 6 秒后自动重连，已写入文档。
+- 证书轮换：db-rotate.sh cert 前后以 Go 探针读取服务端证书指纹，reload 后即返回新指纹，postgres 未重启。
+- 业务回归：经 Caddy 重跑端到端脚本全部通过，包括代建用户、调账重放、兑换码、人工补单与真实 Worker 自动续费（钱包 4800），USD 账本合计 0。
+- 备份恢复：backup.sh、restore.sh、verify-restore.sh 在新配置下通过，恢复库 31/19/24/3/6/7 与源库一致，79 张表归 dtros_owner。
+
+单元测试：dbtls 覆盖 85.2%（签发、幂等、强制重签、主机名变化、临近到期、私钥缺失、CA 损坏、外来证书，以及回环 TCP 上的 TLS 1.3 握手与主机名校验），cmd/dbcert 85.7%，database.VerifiesServer 覆盖六种 sslmode 与多主机回退。首版握手测试用 net.Pipe，主机名不匹配时双方互相阻塞而超时，已改为回环 TCP。
+
+门禁（同机 WSL2，Go 1.27.5）：make check 通过；make race 通过（20 个包）；make lint 0 issues（首轮 1 条 staticcheck S1024 已改）；make vuln 无漏洞；make integration 通过，219 秒；make coverage 通过，各业务包均不低于 85%，合计 86.56%（dbtls 属 platform，不计入门槛）。未改路由判定与页面，未跑 make bench、make load、node --test web/tests 与 Playwright。一键安装脚本本身未改，但没有在新配置下重跑容器演练；CI 文件已补角色口令，远端 Actions 仍未运行。
+
+## 自动续费、管理工具与兑换码（迁移 020–022）
+
+上一会话写完迁移、查询、服务、HTTP、OpenAPI、SDK、页面和集成测试后中断，没有记录验收。本会话补跑验证，补齐数据字典、ER 与文档。共 69 张业务表，165 个业务操作和 3 个基础设施接口。脚本核对迁移与字典、ER 的表名集合一致，HTTP 路由与 OpenAPI 的方法和路径集合一致。依据见[决策 0015](decisions/0015-auto-renew.md)、[0016](decisions/0016-admin-tools.md)、[0017](decisions/0017-redeem-codes.md)。
+
+### 2026-12-21 验收
+
+- WSL Linux amd64、Go 1.27.5。sqlc diff 无差异。make check、make race 通过，make lint 0 issues，make vuln 报告 No vulnerabilities found。
+- make integration 使用隔离 Docker 引擎上的 PostgreSQL 19 Testcontainers，带 -race 通过，耗时 182.1 秒，含 TestAutoRenew、TestAdminTools、TestRedeemAndReset，TestSchema 执行 22 步迁移、回滚到 0 再升级。
+- 首次 make coverage 未过：billing 84.38%。补充集成断言：调账未知用户 404、人工补单未知订单 404、用户已取消的订单补单 409 且无收款和审计、支付中途换用另一已启用渠道 409 且原支付不变。之后 make coverage 通过（DTROS_SINGBOX 指向 sing-box 1.14.10），15 包均不低于 85%，合计 4470/5163（86.58%），billing 420/493（85.19%），redeem 87.88%。
+- make load 通过：订阅拉取与流量上报各 56 次、并发 8，p95 分别为 225 ms 和 179 ms，仅为本机短时数据。make bench 通过，1000 条规则未命中约 572–579 ns/op，后缀约 459–475 ns/op，零分配。node --test web/tests/*.test.js 7/7 通过。
+- 前端在 node:24-alpine（--network none）中 tsc、eslint、prettier 通过，npm test 20/20。SDK 重新生成与仓库内容一致，npm run check 通过。
+- 未接入外部支付，自动续费只走余额。
+
+### 2026-12-21 Compose 升级、端到端与恢复演练
+
+- 用 pg_dump 备份原开发项目 dtros-web-check 的版本 18 库（17 个用户、10 个订阅、3 个生效策略、6 条规则、6 个附件记录，无账本交易），原项目未改动。以 docker build --network host 构建 dtros-panel:drill22 与 dtros-web:drill22，新建隔离项目 dtros-drill22（独立 env，三个角色口令新随机生成，PANEL_PORT 58971，58961 因 WSL 回环占用无法绑定），把备份载入空库后执行 compose up：roles、migrate（18 升到 22）、grants 退出 0，API、Worker、Caddy 健康。升级后聚合数与原库一致，全部表归 dtros_owner，dtros_api 对新表可写、不可 TRUNCATE，manual 渠道停用，finance.adjust 与 redeem.manage 已注册，续费通知模板 2 个。
+- 经 Caddy 访问 /、/app/wallet、/admin/marketing、/panel/、/health/ready、/api/v1/site 为 200，/metrics、/debug/pprof/ 为 404。
+- 端到端脚本（Python，经 Caddy 与 Mailpit）：/app/admin 建临时 owner 管理员，动态码按时间步不重用；代建用户、重复 409、用户经找回密码设口令后登录、用户令牌访问管理端 401；调账与同键重放返回同一记录、同键异额 409；发布带 reset_price 的按日套餐并余额购买；未用流量时重置 409；时长兑换码（小写加空格输入）兑换后到期延长 3 天，重复 409 code_exhausted，未知码 404；充值单人工补单及重放；第二个按日订阅开启自动续费后，真实 Worker 在一分钟内完成续费，到期延后 1 天，另一订阅不在窗口内无记录；钱包 4800 与 5000−300×3+700 一致。数据库 USD 分录合计 0，续费通知 2 条，三服务日志无错误、口令、TOTP 密钥或兑换码明文。
+- **发现并修复缺陷**：第一次运行在代建用户下单时返回 403。找回密码只写口令，未写 verified_at，代建用户和被管理员改邮箱的用户因此无法下单、节点不下发。新增 MarkVerified 查询，找回成功时在同一事务写入。TestAdminTools 先加“代建用户找回密码后可充值”的断言并确认失败，修复后通过；重建镜像后端到端全部通过。
+- 版本 22 恢复演练：scripts/backup.sh 备份（重复写同一文件被拒），restore.sh 恢复到 dtros_restored22，verify-restore.sh 通过，用户 20、订阅 14、账本 11、生效策略 3、规则 6、附件记录 6，与源库一致；六张新表行数与分录合计一致，属主均为 dtros_owner。未演练附件卷。
+- 修复后 make check、make race 通过，make lint 0 issues，make vuln 无漏洞，make integration 194.1 秒通过，make coverage 通过（auth 85.89%，合计 86.56%）。integration 超时由 4m 调为 6m。
+- 浏览器：新增 frontend/tests/tools.spec.ts，在 dtros-drill22 经 Caddy 通过，覆盖兑换码生成与 CSV、钱包兑换、用户详情改资料与调账、人工补单、代建用户；admin.spec、member.spec 同环境通过，详见[前端进度](frontend-progress.md)。编写过程中两次失败均为测试问题（资料接口不返回用户 ID；同一时间步动态码重用被拒），已修正测试。
+- 演练项目 dtros-drill22 保留运行，内含临时管理员与测试用户，不是生产数据。
+
+## 节点程序与多协议（Phase 6 后续）
+
+- 2026-12-20 新增 cmd/node 与 GET /node/snapshot。Trojan 在节点进程内实现，VLESS+REALITY、Hysteria2、AnyTLS 由独立 sing-box 进程终结，经回环 SOCKS5 桥接交回节点统一授权、执行路由策略、限速和计数。依据见 [决策 0012](decisions/0012-node.md)。没有新的 Go 依赖或数据库迁移。
+- WSL Linux amd64、Go 1.27.5 下 make check、make race、make lint（0 issues）、make vuln（No vulnerabilities found）通过。make integration 使用隔离 Docker 29.10.2 引擎和 PostgreSQL 19 Testcontainers，以 -race 通过，耗时 144.925 秒，新增断言覆盖快照字段、组外节点、维护状态和非节点令牌 401。
+- 节点包单测与回环端到端测试覆盖 Trojan 转发与计数、错误凭证、未列端口、策略拒绝、桥接认证、撤销即断、快照摘要篡改、缺国家数据、跨节点策略、公网地址判定、限速、待上报批次失败保留与原样重放。设置 DTROS_SINGBOX 后，用官方 sing-box v1.14.10 linux-amd64（摘要与 GitHub 发布记录一致）同时作服务端和客户端，以 -race 重复 5 次通过：三种协议转发、流量归属、SIGHUP 新增成员（进程未重启）、撤销后三种协议都被拒绝。
+- 一键安装：make check、make race、make lint（0 issues）、make vuln 通过，sqlc 无差异。make integration（-race，150.372 秒）新增覆盖：安装命令格式、脚本与程序下载、非法架构 404、自助换发后旧令牌 401、管理员轮换与确认竞争（被撤销令牌不能换发或撤销新令牌）、8 路并发换发只成功 3 次且有效凭证不超过 4 个、确认后只剩 1 个、管理员令牌 401。安装脚本通过 shellcheck 0.11.0 与 bash -n。前端 tsc、eslint、prettier 通过，Node 24 容器内 npm test 18/18。
+- 在隔离 Docker 引擎的 Debian 13 + systemd 特权容器（宿主网络，桥接网络因 IPv4 转发关闭不可用）中，对 HTTPS 假面板实际执行面板给出的命令：自动选定伪装站点 www.python.org，下载并校验 sing-box 1.14.10，安装令牌只使用一次即换发并确认，服务以 dtros-node 用户运行，配置均为 root:dtros-node 0640，仅 sing-box 监听 443/TCP 与 443/UDP，桥接仅在回环地址。真实 sing-box 客户端经 REALITY 与 Hysteria2 访问 https://1.1.1.1 均返回 200，假面板收到递增的累计流量；无密钥的普通 TLS 连接 443 得到伪装站点的有效证书与 200。重复执行保留令牌、伪装站点与 REALITY 密钥，服务继续可用。本机 DNS 为假 IP（198.18.0.0/15），节点按设计拒绝这类地址，因此域名目标未在此环境验证。测试后容器已删除。
+- 用 buildx 构建 API 镜像，/app/dist 含 node-linux-amd64 与 node-linux-arm64，运行用户仍为 65532，构建后删除临时镜像。docker compose config 在占位变量下解析通过，DTROS_NODE_DIST 进入共享后端环境。
+- 未验证：真实出口与公网客户端、REALITY 对外部握手目标的实际表现、UDP、长时间负载、ARM64 节点运行。
+- 端点、导出、证书与限额（2026-12-20，同一环境）：make check、make race、make lint（0 issues）、make vuln（No vulnerabilities found）通过，sqlc diff 无差异。make integration（-race，PostgreSQL 19 Testcontainers）145.390 秒通过，TestSchema 迁移 19 步、回滚到 0 再升级；TestNodes 覆盖端点上报、非法上报整体 400（空列表、私网 host、重复协议、错误公钥、非 hysteria2 带混淆、IP 作 SNI、未知指纹字段）、导出顺序 REALITY→HY2→AnyTLS、host 缺省取来源地址、配置不含 skip-cert-verify/insecure/指纹、Surge 无可导出项 503、重报整体替换。
+- 节点包（DTROS_SINGBOX 指向 sing-box 1.14.10，-race，count=3 通过）：TestExportedProfileConnects 用面板 subscription.Export 实际生成的 sing-box 配置经 sing-box check 后驱动真实客户端，四种协议均转发成功；客户端不信任测试根证书时 Hysteria2、AnyTLS、Trojan 全部失败，证明不跳过校验；系统根证书下自签名证书被 buildEndpoints 拒绝；浏览器式 HTTPS 访问 REALITY 端口得到自有网站页面（HTTP/2）；设备限额 1 时第二来源地址 127.0.0.2 的 VLESS、Hysteria2、AnyTLS 连接在 5 秒内被关闭，首个连接不受影响，首个设备断开后第二设备可用。TestTrojanDeviceLimit 覆盖准入拒绝与释放；TestSiteHandler 覆盖目录、越界路径、符号链接与方法。
+- Debian 13 + systemd 容器（宿主网络）实跑新安装脚本：测试根证书装入系统信任库，--host node.test --cert/--key，服务 active；curl 不加 -k 访问 https://node.test/ 得到 HTTP/2 200 自有网站，证书 CN=node.test；其他 SNI 握手失败；端点上报 host node.test、三协议、无指纹字段；Clash API 仅监听 127.0.0.1；按导出格式手写、仅依赖系统信任库的 sing-box 客户端经 REALITY、Hysteria2、AnyTLS 访问 https://1.1.1.1 均 301；配置文件 root:dtros-node 0640。容器已删除，宿主端口已释放。
+- 证书重载、管理端端点与 links 格式（2026-12-20，同一环境）：make check、make race、make lint（0 issues）、make vuln 通过；make integration（-race）159.716 秒通过，TestNodes 新增管理端节点列表 protocols 与 links 格式（Base64，三条链接，无 insecure）断言；节点包在真实 sing-box 1.14.10 下 -race count=2 通过，新增证书替换后发重载信号、AnyTLS 出示新证书的断言（去掉信号也通过，说明 sing-box 1.14.10 自身监视证书文件，信号为兜底）；TestShareLinks 解析四种链接核对参数、IPv6 方括号与名称转义；前端 tsc、eslint、prettier 通过，npm test 18/18（node:24-alpine，无网络）。links 未在 v2rayN、Shadowrocket、Hiddify 真机导入验证。
+- UDP 转发（2026-12-20，同一环境）：make check、make race、make lint（0 issues）通过，make integration（-race）139.069 秒通过。TestBridgeUDP 覆盖错误桥接密码、未知订阅、回显、未列端口丢弃、双向计量、撤销即关闭关联；真实 sing-box 1.14.10 下 TestSingBoxProtocols 与 TestExportedProfileConnects（导出配置）经 REALITY、Hysteria2、AnyTLS 完成 UDP 回显，未列端口被丢弃，-race count=3 通过。Debian 13 + systemd 容器重装新版本后，仅依赖系统信任库的 sing-box 客户端经三种协议 TCP 访问 https://1.1.1.1 均 301，经 SOCKS5 UDP 向 1.1.1.1:53 查询 example.com 均得到 45 字节、1 条答案的应答（与直连一致）；容器已删除。未验证 QUIC 网页、游戏等长时 UDP 场景和真实公网丢包表现。
+- 移除不重载与覆盖率（2026-12-20，同一环境）：只有订阅移除时 sing-box 不重载，TestSingBoxProtocols 断言撤销后配置文件不变、另一订阅的保持连接继续回显；把清理间隔改为 0 的变异测试使该断言失败（配置被重写、连接中断），证实 sing-box 重载会中断全部连接。新增 Run 端到端（仅 Trojan、真实 sing-box + 自有网站回落 + 面板拒收后重报）、非法启动配置、证书重载、证书名称与 IP 证书、SOCKS 认证与 UDP 头异常、域名 UDP 目标与解析缓存测试；修正 UDP 测试每次新建套接字导致“未列端口丢弃”断言失效的问题（中继按首个来源地址锁定）。make coverage（DTROS_SINGBOX=sing-box 1.14.10）通过：nodeagent 85.04%，合计 86.56%，各包均不低于 85%；未设置 DTROS_SINGBOX 时 nodeagent 为 58.26%，门槛失败。make load：feed 77.2 req/s（p95 218.86ms），traffic 78.4 req/s（p95 141.161ms），仅测试进程内本机服务。node --test web/tests/*.test.js 7/7 通过（Node 20.20.2）。make bench 未运行：本阶段未改路由判定。
+- Trojan 回落与 UDP（2026-12-21，同一环境）：Trojan 监听在不消费数据的前提下识别已知订阅摘要，其余连接交给进程内自有网站；Trojan CMD 3 在 TLS 流内按帧转发 UDP，与 SOCKS5 关联共用逐包授权、计量和设备计数。单测：TestTrojanFallback（浏览器 200、错误摘要得到 HTTP 400 而非断开、有效请求照常转发）、TestFallbackLifecycleAndTrojanKey、TestTrojanUDP（未列端口丢弃、回包端口正确、关联带客户端地址）；导出配置端到端增加 Trojan UDP（真实 sing-box 1.14.10 客户端）。Debian 13 systemd 容器以 --trojan 安装：浏览器访问 https://node.test:8443/ 得到自有网站 HTTP/1.1 200，443 仍为 HTTP/2 200；sing-box Trojan 客户端（仅系统信任）TCP 得到 301，经 UDP 向 1.1.1.1:53 查询得到 45 字节应答（1 条记录）。容器已删除。make check、make race 通过，make lint 0 issues，make vuln No vulnerabilities found，make coverage（DTROS_SINGBOX）通过：nodeagent 85.13%，subscription 87.26%，合计 86.55%。
+- 节点令牌有效期与心跳超时可配置（2026-12-21）：sqlc 重新生成，sqlc diff 无差异；配置单测覆盖默认值与越界；make integration 通过（139.744s），新增断言：签发令牌有效期 365 天，心跳超时 600 秒时 5 分钟未心跳仍在线、默认 120 秒时离线。docker compose config -q 通过（占位 DTROS_AUTH_KEYS 与 POSTGRES_PASSWORD），API、Worker、迁移器均带两项变量；未重建镜像启动 Compose。
+- 分区兜底迁移测试（2026-12-21）：TestSchema/payments_and_traffic 新增断言，5 个月后的用量先落入 traffic_usage_default，ensure_traffic_partitions(6) 把它迁入对应月份分区并清空默认分区，再次执行创建 0 个分区；go test -tags integration -run TestSchema 通过（PostgreSQL 19 Testcontainers）。
+- 支付截止与充值上限可配置（2026-12-21）：sqlc diff 无差异；make integration 通过（146.040s），新增断言：发起外部支付后截止约 30 分钟、充值 1000000001 返回 400、MaxDeposit=100 时 101 被拒。
+- 覆盖率复核（2026-12-21）：中途一次 make coverage 因 nodeagent 84.65% 未过门槛（时序相关路径波动），补充快照节点不符、open 拒绝路径、Trojan UDP 畸形帧测试后 make coverage 通过：nodeagent 85.82%，合计 86.79%，make lint 0 issues。另发现 WSL 回环会接受已关闭端口的连接，测试改用已取消上下文制造拨号失败。make race 通过，make vuln No vulnerabilities found。
+- 数据库角色拆分（2026-12-21，WSL Ubuntu，PostgreSQL 19 Testcontainers 与隔离 Compose 项目）：TestRuntimeRoles 验证 dtros_api、dtros_worker 建表、建临时表、改表、删表、TRUNCATE、禁用触发器、SET session_replication_role、建函数、建角色、删迁移记录均被拒（42501），非属主 GRANT 未生效，SchemaReady 通过，分区预建可用且新分区归 dtros_owner，迁移会话 current_user 为 dtros_owner 且非超级用户；TestRolesUpgrade 验证超级用户建立的旧库执行脚本后对象全部转给 dtros_owner，迁移角色可回滚并重做第 19 步，重建的表对运行角色开放。业务夹具改为 dtros_api 后 make integration 通过（148.535s）。隔离 Compose 项目 dtros-roles-test（新卷、单独镜像标签）：roles、migrate、grants 退出 0，API 健康，会话只有 dtros_api 与 dtros_worker，对象全部归 dtros_owner，Goose 19，分区 4 个，River 任务执行，PostgreSQL 日志无口令语句，API 与 Worker 日志无权限错误；backup.sh、restore.sh（新逻辑）、verify-restore.sh 演练通过，恢复库对象归 dtros_owner 且运行角色权限正确。测试项目与镜像已删除，未改动正在运行的 dtros-web-check 项目。shellcheck 0.11.0 无告警。
+- 导入页格式可用性（2026-12-21）：逻辑复核发现缺省安装不开 Trojan 时 Surge 订阅必然 503，而导入页仍提供 Surge。GET /subscriptions/{id}/imports 新增 formats，TestNodes 断言旧 Trojan 地址时四种格式均为 1，上报 REALITY、HY2、AnyTLS 后 clash、sing-box、links 为 3、surge 为 0；make integration 通过（153.342s）。OpenAPI 与 SDK 重新生成，npm run check 通过；前端 tsc、eslint、prettier 通过，npm test 18/18（node:24-alpine，--network none）。未在浏览器中实际查看新样式。
+- 面板一键安装（2026-12-21）：shellcheck 0.11.0 无告警；caddy validate 通过开发、生产（internal 与 ACME 邮箱两种）配置；镜像构建时发现 Dockerfile.frontend.dockerignore 未放行新增的 Caddy 文件，已修正并确认镜像内三份配置齐全。Debian 13 systemd 容器连接宿主 Docker，使用仓库副本、独立项目名 dtros-install-test、预构建镜像（--skip-build）与 --tls-internal 安装：roles、migrate、grants 退出 0，API、Caddy 健康；https://panel.test/ 返回 HTTP/2 200，/health/ready 正常，http 308 跳转 https，/metrics 404，证书 SAN 为 panel.test；API 的 Origin、RP ID、SMTP 为生产值，数据库会话只有 dtros_api 与 dtros_worker，.env 为 600。伪终端驱动按脚本显示的密钥计算 TOTP 完成管理员创建，下一周期动态码经 HTTPS 登录 200 并可读取 /admin/users，错误密码 401。重复执行退出 0，跳过管理员创建，密钥不变，服务保持健康。另在无 Docker 的 Debian 13 容器（systemctl 替身）中验证从 Docker 官方 apt 源安装 Docker 29.10.2 与 Compose v5.8.1，并生成 600 权限 .env，随后因无守护进程按预期停止。未验证：真实域名的 Let's Encrypt 签发、真实 SMTP 投递、compose build 在目标机联网构建（本机守护进程构建默认无网络，测试使用预构建镜像）、Ubuntu 与 arm64。测试容器、卷、镜像与副本已删除，未改动 dtros-web-check 项目与 dtros-panel_* 数据卷。
+- 未验证：certbot 向 Let's Encrypt 申请与续期（容器无公网域名，未向真实 CA 发请求）、mihomo 客户端实际加载导出 YAML（下载 mihomo 被权限拦截，字段依据官方文档）、NAT 后多设备与移动网络换 IP 下的设备限额体验。
 
 ## Phase 11 已开始本地恢复演练
 

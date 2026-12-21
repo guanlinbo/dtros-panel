@@ -363,7 +363,7 @@ func (q *Queries) SubEvents(ctx context.Context, arg SubEventsParams) ([]SubEven
 
 const subscriptions = `-- name: Subscriptions :many
 SELECT s.id,s.version_id,v.plan_id,v.name,v.revision,v.period,s.state,s.auto_renew,s.starts_at,s.expires_at,
-v.device_limit,v.rate_bps,v.renewable,v.upgradable,v.reset_rule,
+v.device_limit,v.rate_bps,v.renewable,v.upgradable,v.reset_rule,v.reset_price,v.currency,
 coalesce(p.quota_bytes,v.quota_bytes)::bigint AS quota_bytes,
 coalesce(p.bonus_bytes,0)::bigint AS bonus_bytes,coalesce(p.used_bytes,0)::bigint AS used_bytes,
 EXISTS(SELECT 1 FROM subscription_keys k WHERE k.subscription_id=s.id AND k.revoked_at IS NULL) AS has_key,
@@ -399,6 +399,8 @@ type SubscriptionsRow struct {
 	Renewable   bool               `json:"renewable"`
 	Upgradable  bool               `json:"upgradable"`
 	ResetRule   string             `json:"reset_rule"`
+	ResetPrice  pgtype.Int8        `json:"reset_price"`
+	Currency    string             `json:"currency"`
 	QuotaBytes  int64              `json:"quota_bytes"`
 	BonusBytes  int64              `json:"bonus_bytes"`
 	UsedBytes   int64              `json:"used_bytes"`
@@ -431,6 +433,8 @@ func (q *Queries) Subscriptions(ctx context.Context, arg SubscriptionsParams) ([
 			&i.Renewable,
 			&i.Upgradable,
 			&i.ResetRule,
+			&i.ResetPrice,
+			&i.Currency,
 			&i.QuotaBytes,
 			&i.BonusBytes,
 			&i.UsedBytes,

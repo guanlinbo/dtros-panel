@@ -25,7 +25,7 @@ INSERT INTO subscription_events(subscription_id,version_id,state,reason) VALUES 
 
 -- name: Subscriptions :many
 SELECT s.id,s.version_id,v.plan_id,v.name,v.revision,v.period,s.state,s.auto_renew,s.starts_at,s.expires_at,
-v.device_limit,v.rate_bps,v.renewable,v.upgradable,v.reset_rule,
+v.device_limit,v.rate_bps,v.renewable,v.upgradable,v.reset_rule,v.reset_price,v.currency,
 coalesce(p.quota_bytes,v.quota_bytes)::bigint AS quota_bytes,
 coalesce(p.bonus_bytes,0)::bigint AS bonus_bytes,coalesce(p.used_bytes,0)::bigint AS used_bytes,
 EXISTS(SELECT 1 FROM subscription_keys k WHERE k.subscription_id=s.id AND k.revoked_at IS NULL) AS has_key,

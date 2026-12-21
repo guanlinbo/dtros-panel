@@ -45,8 +45,15 @@ func TestSupport(t *testing.T) {
 	template("inbox", "工单 {{.subject}} 有新回复", "请查看工单 {{.ticket_id}}", 200)
 	template("email", "工单回复：{{.subject}}", "您的工单 {{.subject}} 有新回复。", 200)
 	template("email", "工单回复：{{.subject}}", "您的工单 {{.subject}} 有新回复，请登录查看。", 200)
-	if n := len(decode[[]any](t, c.call(t, "GET", "admin/notification-templates", admin, nil, 200))); n != 2 {
-		t.Fatalf("%d templates", n)
+	// 迁移会预置其他事件的模板（例如自动续费），这里只统计本测试写入的 ticket.replied。
+	var replied int
+	for _, tpl := range decode[[]struct{ Event string }](t, c.call(t, "GET", "admin/notification-templates", admin, nil, 200)) {
+		if tpl.Event == "ticket.replied" {
+			replied++
+		}
+	}
+	if replied != 2 {
+		t.Fatalf("%d ticket.replied templates", replied)
 	}
 
 	aliceID, alice := c.member(t, "alice@example.test")

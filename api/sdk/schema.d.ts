@@ -457,7 +457,8 @@ export interface paths {
         /** 用户分页 */
         get: operations["adminUsers"];
         put?: never;
-        post?: never;
+        /** 代建用户（无密码，由本人经找回密码设置），需 users.manage 与动态码 */
+        post: operations["adminCreateUser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -824,6 +825,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscriptions/{subscription}/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 本人订阅最近一次自动续费尝试
+         * @description 开启自动续费后，到期前 24 小时内从钱包余额续费，同一到期周期最多尝试 3 次。没有尝试记录时 last 为 null。
+         */
+        get: operations["subscriptionRenewal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscriptions/{subscription}/state": {
         parameters: {
             query?: never;
@@ -835,6 +856,23 @@ export interface paths {
         put?: never;
         /** 暂停、恢复、自动续费偏好或撤销 */
         post: operations["changeSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{subscription}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用户手动重置本人订阅当期流量，套餐不允许、当期未用或余额不足时 409 */
+        post: operations["resetTraffic"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1115,6 +1153,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/orders/{order}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 人工补单：确认线下收款并按支付成功路径入账与履约，需 finance.adjust 与动态码 */
+        post: operations["completeOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reconciliations": {
         parameters: {
             query?: never;
@@ -1322,6 +1377,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/node/install.sh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 节点一键安装脚本，不含秘密 */
+        get: operations["nodeInstallScript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node/dist/{arch}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载节点程序，未配置 DTROS_NODE_DIST 时 404 */
+        get: operations["nodeDistribution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 节点用现有凭证换发新令牌，旧令牌在确认前仍有效。同时有效超过 4 个时 409 */
+        post: operations["nodeRenewCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node/credential/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保留本次请求所用凭证并撤销该节点其余凭证 */
+        post: operations["nodeConfirmCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 节点上报对外协议端点，整体替换。host 为空时取请求来源公网地址 */
+        post: operations["nodeReportEndpoints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 同一事务中的节点授权、套餐版本和路由快照 */
+        get: operations["nodeSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/node/users": {
         parameters: {
             query?: never;
@@ -1384,6 +1541,75 @@ export interface paths {
         put?: never;
         /** 批量上报累计流量，逐条返回结果 */
         post: operations["nodeTraffic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/redeem-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 兑换码批次分页及已兑换次数，不含明文 */
+        get: operations["adminRedeemBatches"];
+        put?: never;
+        /** 批量生成兑换码，明文只在本响应中返回一次 */
+        post: operations["createRedeemBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/redeem-batches/{batch}/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 批次内兑换码的末 4 位与使用次数 */
+        get: operations["adminRedeemCodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/redeem-batches/{batch}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 停用整批兑换码，已兑换的权益不回收 */
+        post: operations["disableRedeemBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 兑换码兑换，每用户每分钟 5 次；过期、停用、用尽、已兑换或订阅不适用时 409 并返回具体错误码 */
+        post: operations["redeemCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2091,6 +2317,24 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** 修改用户邮箱与显示名；改邮箱撤销其全部会话并清除验证标记 */
+        patch: operations["adminEditUser"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 调整用户可用余额（正数补发、负数扣回），写入账本，需 finance.adjust 与动态码 */
+        post: operations["adminAdjustBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -2625,6 +2869,8 @@ export interface components {
                 upgradable: boolean;
                 /** @enum {string} */
                 reset_rule: "none" | "calendar_month" | "anniversary";
+                /** @description 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许 */
+                reset_price?: number | null;
                 tier: number;
                 group_ids: string[];
                 public: boolean;
@@ -2656,6 +2902,8 @@ export interface components {
                 upgradable: boolean;
                 /** @enum {string} */
                 reset_rule: "none" | "calendar_month" | "anniversary";
+                /** @description 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许 */
+                reset_price?: number | null;
                 tier: number;
                 group_ids: string[];
             }[];
@@ -2717,6 +2965,10 @@ export interface components {
                 renewable: boolean;
                 upgradable: boolean;
                 reset_rule: string;
+                /** @description 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许 */
+                reset_price: number | null;
+                /** @description 套餐币种 */
+                currency: string;
                 quota_bytes: string;
                 bonus_bytes: string;
                 used_bytes: string;
@@ -2752,6 +3004,10 @@ export interface components {
                 renewable: boolean;
                 upgradable: boolean;
                 reset_rule: string;
+                /** @description 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许 */
+                reset_price: number | null;
+                /** @description 套餐币种 */
+                currency: string;
                 quota_bytes: string;
                 bonus_bytes: string;
                 used_bytes: string;
@@ -2852,6 +3108,8 @@ export interface components {
             upgradable?: boolean;
             /** @enum {string} */
             reset_rule: "none" | "calendar_month" | "anniversary";
+            /** @description 手动重置当期流量的价格，省略表示不允许，流量包与无限期套餐不可设置 */
+            reset_price?: string;
             tier?: number;
             group_ids?: string[];
             otp: string;
@@ -3063,9 +3321,158 @@ export interface components {
             enabled: boolean;
             otp: string;
         };
+        AdminCreateUserRequest: {
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            status: "active" | "pending";
+            display_name: string;
+            otp: string;
+        };
+        AdminEditUserRequest: {
+            /** Format: email */
+            email: string;
+            display_name: string;
+            otp: string;
+        };
+        AdjustBalanceRequest: {
+            /** @description 币种最小单位，正数补发、负数扣回，绝对值不超过 DTROS_MAX_DEPOSIT */
+            amount: string;
+            currency: string;
+            reason: string;
+            otp: string;
+        };
+        AdjustmentResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                available: string;
+                currency: string;
+            };
+        };
+        CompleteOrderRequest: {
+            reason: string;
+            otp: string;
+        };
+        CompleteOrderResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                subscription_id: string | null;
+            };
+        };
         RefundRequest: {
             revoke: boolean;
             otp: string;
+        };
+        ResetTrafficResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                period_id: string;
+                charged: string;
+                currency: string;
+            };
+        };
+        CreateRedeemBatchRequest: {
+            name: string;
+            /** @enum {string} */
+            kind: "balance" | "days" | "traffic";
+            /** @description balance 为币种最小单位，days 为天（不超过 3650），traffic 为 Byte */
+            amount: string;
+            /** @description 仅 balance 必填 */
+            currency?: string;
+            /**
+             * Format: uuid
+             * @description 仅 days 与 traffic 可用，限定可兑换的订阅套餐
+             */
+            plan_id?: string | null;
+            count: number;
+            /** @description 每个码的总兑换次数，同一用户对同一码只能兑换一次 */
+            max_uses: number;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            otp: string;
+        };
+        RedeemGeneratedResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                batch_id: string;
+                codes: string[];
+            };
+        };
+        RedeemBatchesResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                name: string;
+                /** @enum {string} */
+                kind: "balance" | "days" | "traffic";
+                amount: string;
+                currency: string | null;
+                /** Format: uuid */
+                plan_id: string | null;
+                count: number;
+                max_uses: number;
+                /** Format: date-time */
+                starts_at: string;
+                /** Format: date-time */
+                ends_at: string;
+                /** Format: date-time */
+                disabled_at: string | null;
+                redeemed: number;
+            }[];
+        };
+        RedeemCodesResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** Format: uuid */
+                id: string;
+                hint: string;
+                uses: number;
+            }[];
+        };
+        RedeemRequest: {
+            code: string;
+            /**
+             * Format: uuid
+             * @description 时长与流量类必填，余额类不得填写
+             */
+            subscription_id?: string | null;
+        };
+        RedeemResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                /** @enum {string} */
+                kind: "balance" | "days" | "traffic";
+                amount: string;
+                currency: string | null;
+                /** Format: uuid */
+                subscription_id: string | null;
+            };
         };
         OTPRequest: {
             otp: string;
@@ -3091,6 +3498,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 token: string;
+                /** @description 面板 origin 为 HTTPS 时返回，可直接在 VPS 执行。令牌在安装时换发作废 */
+                install_command?: string;
             };
         };
         AdminNodesResult: {
@@ -3112,6 +3521,16 @@ export interface components {
                 /** Format: date-time */
                 last_seen_at: string | null;
                 group_ids: string[];
+                /** @description 节点自报的协议端点摘要，未上报时为空 */
+                protocols: {
+                    /** @enum {string} */
+                    protocol: "vless_reality" | "hysteria2" | "anytls" | "trojan";
+                    host: string;
+                    port: number;
+                    server_name: string;
+                    /** Format: date-time */
+                    reported_at: string;
+                }[];
             }[];
         };
         AddNodeRequest: {
@@ -3257,17 +3676,59 @@ export interface components {
             load_bps: number;
             connections: number;
         };
-        NodeUsersResult: {
+        NodeUser: {
+            /** Format: uuid */
+            subscription_id: string;
+            credential: string;
+            device_limit: number;
+            rate_bps: string;
+        };
+        NodeEndpointReport: {
+            /** @description 客户端连接地址，公网 IP 或域名，可为空 */
+            host: string;
+            endpoints: {
+                /** @enum {string} */
+                protocol: "vless_reality" | "hysteria2" | "anytls" | "trojan";
+                port: number;
+                /** @description 客户端 SNI，须为域名，证书由公共 CA 签发 */
+                server_name: string;
+                /** @description 仅 vless_reality，X25519 公钥 base64url */
+                reality_public_key: string;
+                reality_short_id: string;
+                /** @enum {string} */
+                flow: "" | "xtls-rprx-vision";
+                obfs_password: string;
+            }[];
+        };
+        NodeRenewResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                token: string;
+            };
+        };
+        NodeSnapshotResult: {
             /** @constant */
             code: "ok";
             request_id: string;
             data: {
                 /** Format: uuid */
-                subscription_id: string;
-                credential: string;
-                device_limit: number;
-                rate_bps: string;
-            }[];
+                node_id: string;
+                users: (components["schemas"]["NodeUser"] & {
+                    /** Format: uuid */
+                    version_id: string;
+                    /** Format: date-time */
+                    expires_at: string | null;
+                })[];
+                routing: components["schemas"]["NodeRoutingResult"]["data"];
+            };
+        };
+        NodeUsersResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: components["schemas"]["NodeUser"][];
         };
         NodeRoutingResult: {
             /** @constant */
@@ -4045,13 +4506,40 @@ export interface components {
                 group_ids: string[];
             }[];
         };
+        SubscriptionRenewalResult: {
+            /** @constant */
+            code: "ok";
+            request_id: string;
+            data: {
+                last: null | {
+                    /** Format: date-time */
+                    created_at: string;
+                    /**
+                     * Format: date-time
+                     * @description 本次尝试续费的到期时间
+                     */
+                    period_end: string;
+                    attempt: number;
+                    /** @enum {string} */
+                    outcome: "renewed" | "insufficient" | "unavailable" | "failed";
+                };
+            };
+        };
         SubscriptionImportResult: {
             /** @constant */
             code: "ok";
             request_id: string;
             data: {
                 token: string;
+                /** @description 可导出的代理项数 */
                 available: number;
+                /** @description 各客户端格式可导出的代理项数；Surge 只能表达 Trojan，节点未开启 Trojan 时为 0 */
+                formats: {
+                    clash: number;
+                    "sing-box": number;
+                    surge: number;
+                    links: number;
+                };
             };
         };
     };
@@ -4749,6 +5237,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    adminCreateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminCreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     moderate: {
         parameters: {
             query?: never;
@@ -5326,6 +5839,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    subscriptionRenewal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionRenewalResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     changeSubscription: {
         parameters: {
             query?: never;
@@ -5348,6 +5884,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AckResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    resetTraffic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetTrafficResult"];
                 };
             };
             default: components["responses"]["Error"];
@@ -5801,6 +6360,35 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    completeOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                order: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功；同一幂等键重放返回首次结果。充值单的 subscription_id 为空 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteOrderResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     reconciliations: {
         parameters: {
             query?: {
@@ -6181,6 +6769,137 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    nodeInstallScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bash 安装脚本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/x-shellscript": string;
+                };
+            };
+        };
+    };
+    nodeDistribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                arch: "amd64" | "arm64";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Linux 静态可执行文件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    nodeRenewCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，令牌只返回一次 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRenewResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    nodeConfirmCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    nodeReportEndpoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeEndpointReport"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    nodeSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeSnapshotResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     nodeUsers: {
         parameters: {
             query?: never;
@@ -6268,6 +6987,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrafficResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    adminRedeemBatches: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemBatchesResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRedeemBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRedeemBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemGeneratedResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    adminRedeemCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemCodesResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disableRedeemBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OTPRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    redeemCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemResult"];
                 };
             };
             default: components["responses"]["Error"];
@@ -7488,6 +8330,62 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    adminEditUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminEditUserRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    adminAdjustBalance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustBalanceRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功；同一幂等键重放返回首次结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustmentResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     siteContent: {
         parameters: {
             query?: never;
@@ -7745,7 +8643,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                format: "clash" | "sing-box" | "surge";
+                format: "clash" | "sing-box" | "surge" | "links";
                 token: string;
             };
             cookie?: never;

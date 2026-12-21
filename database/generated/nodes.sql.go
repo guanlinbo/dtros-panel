@@ -67,16 +67,49 @@ func (q *Queries) AddNode(ctx context.Context, arg AddNodeParams) (pgtype.UUID, 
 }
 
 const addNodeCredential = `-- name: AddNodeCredential :exec
-INSERT INTO node_credentials(node_id,digest,expires_at) VALUES ($1,$2,clock_timestamp()+interval '365 days')
+INSERT INTO node_credentials(node_id,digest,expires_at) VALUES ($1,$2,clock_timestamp()+make_interval(days => $3::int))
 `
 
 type AddNodeCredentialParams struct {
 	NodeID pgtype.UUID `json:"node_id"`
 	Digest []byte      `json:"digest"`
+	Days   int32       `json:"days"`
 }
 
 func (q *Queries) AddNodeCredential(ctx context.Context, arg AddNodeCredentialParams) error {
-	_, err := q.db.Exec(ctx, addNodeCredential, arg.NodeID, arg.Digest)
+	_, err := q.db.Exec(ctx, addNodeCredential, arg.NodeID, arg.Digest, arg.Days)
+	return err
+}
+
+const addNodeEndpoint = `-- name: AddNodeEndpoint :exec
+INSERT INTO node_endpoints(node_id,protocol,host,port,server_name,reality_public_key,reality_short_id,flow,obfs_password)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+`
+
+type AddNodeEndpointParams struct {
+	NodeID           pgtype.UUID `json:"node_id"`
+	Protocol         string      `json:"protocol"`
+	Host             string      `json:"host"`
+	Port             int32       `json:"port"`
+	ServerName       string      `json:"server_name"`
+	RealityPublicKey pgtype.Text `json:"reality_public_key"`
+	RealityShortID   pgtype.Text `json:"reality_short_id"`
+	Flow             string      `json:"flow"`
+	ObfsPassword     string      `json:"obfs_password"`
+}
+
+func (q *Queries) AddNodeEndpoint(ctx context.Context, arg AddNodeEndpointParams) error {
+	_, err := q.db.Exec(ctx, addNodeEndpoint,
+		arg.NodeID,
+		arg.Protocol,
+		arg.Host,
+		arg.Port,
+		arg.ServerName,
+		arg.RealityPublicKey,
+		arg.RealityShortID,
+		arg.Flow,
+		arg.ObfsPassword,
+	)
 	return err
 }
 
@@ -287,6 +320,48 @@ func (q *Queries) AddUsage(ctx context.Context, arg AddUsageParams) error {
 	return err
 }
 
+const adminNodeEndpoints = `-- name: AdminNodeEndpoints :many
+SELECT node_id,protocol,host,port,server_name,reported_at FROM node_endpoints
+WHERE node_id = ANY($1::uuid[])
+ORDER BY node_id, array_position(ARRAY['vless_reality','hysteria2','anytls','trojan'], protocol)
+`
+
+type AdminNodeEndpointsRow struct {
+	NodeID     pgtype.UUID        `json:"node_id"`
+	Protocol   string             `json:"protocol"`
+	Host       string             `json:"host"`
+	Port       int32              `json:"port"`
+	ServerName string             `json:"server_name"`
+	ReportedAt pgtype.Timestamptz `json:"reported_at"`
+}
+
+func (q *Queries) AdminNodeEndpoints(ctx context.Context, nodeIds []pgtype.UUID) ([]AdminNodeEndpointsRow, error) {
+	rows, err := q.db.Query(ctx, adminNodeEndpoints, nodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminNodeEndpointsRow{}
+	for rows.Next() {
+		var i AdminNodeEndpointsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Protocol,
+			&i.Host,
+			&i.Port,
+			&i.ServerName,
+			&i.ReportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminNodes = `-- name: AdminNodes :many
 SELECT n.id,n.created_at,n.name,n.region,n.tags,n.endpoint,n.status,n.multiplier_bps,n.last_seen_at,
 ARRAY(SELECT m.group_id FROM node_members m WHERE m.node_id=n.id ORDER BY m.group_id)::uuid[] AS group_ids
@@ -392,6 +467,17 @@ func (q *Queries) ChargePeriod(ctx context.Context, arg ChargePeriodParams) erro
 	return err
 }
 
+const countNodeCredentials = `-- name: CountNodeCredentials :one
+SELECT count(*) FROM node_credentials WHERE node_id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()
+`
+
+func (q *Queries) CountNodeCredentials(ctx context.Context, nodeID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countNodeCredentials, nodeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const dropMember = `-- name: DropMember :execrows
 DELETE FROM node_members WHERE node_id=$1 AND group_id=$2
 `
@@ -407,6 +493,15 @@ func (q *Queries) DropMember(ctx context.Context, arg DropMemberParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const dropNodeEndpoints = `-- name: DropNodeEndpoints :exec
+DELETE FROM node_endpoints WHERE node_id=$1
+`
+
+func (q *Queries) DropNodeEndpoints(ctx context.Context, nodeID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, dropNodeEndpoints, nodeID)
+	return err
 }
 
 const ensurePartitions = `-- name: EnsurePartitions :one
@@ -558,11 +653,11 @@ func (q *Queries) LockServedSubscription(ctx context.Context, arg LockServedSubs
 
 const markOffline = `-- name: MarkOffline :execrows
 UPDATE nodes SET status='offline'
-WHERE status='online' AND (last_seen_at IS NULL OR last_seen_at<now()-interval '2 minutes')
+WHERE status='online' AND (last_seen_at IS NULL OR last_seen_at<now()-make_interval(secs => $1::int))
 `
 
-func (q *Queries) MarkOffline(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, markOffline)
+func (q *Queries) MarkOffline(ctx context.Context, seconds int32) (int64, error) {
+	result, err := q.db.Exec(ctx, markOffline, seconds)
 	if err != nil {
 		return 0, err
 	}
@@ -660,7 +755,7 @@ func (q *Queries) NodeRouting(ctx context.Context, nodeID pgtype.UUID) ([]NodeRo
 }
 
 const nodeUsers = `-- name: NodeUsers :many
-SELECT s.id AS subscription_id,k.id AS key_id,v.device_limit,v.rate_bps
+SELECT s.id AS subscription_id,k.id AS key_id,v.device_limit,v.rate_bps,s.version_id,s.expires_at
 FROM subscriptions s
 JOIN users u ON u.id=s.user_id AND u.status='active' AND u.verified_at IS NOT NULL
 JOIN plan_versions v ON v.id=s.version_id
@@ -676,10 +771,12 @@ ORDER BY s.id
 `
 
 type NodeUsersRow struct {
-	SubscriptionID pgtype.UUID `json:"subscription_id"`
-	KeyID          pgtype.UUID `json:"key_id"`
-	DeviceLimit    int64       `json:"device_limit"`
-	RateBps        int64       `json:"rate_bps"`
+	SubscriptionID pgtype.UUID        `json:"subscription_id"`
+	KeyID          pgtype.UUID        `json:"key_id"`
+	DeviceLimit    int64              `json:"device_limit"`
+	RateBps        int64              `json:"rate_bps"`
+	VersionID      pgtype.UUID        `json:"version_id"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) NodeUsers(ctx context.Context, nodeID pgtype.UUID) ([]NodeUsersRow, error) {
@@ -696,6 +793,8 @@ func (q *Queries) NodeUsers(ctx context.Context, nodeID pgtype.UUID) ([]NodeUser
 			&i.KeyID,
 			&i.DeviceLimit,
 			&i.RateBps,
+			&i.VersionID,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -899,6 +998,23 @@ func (q *Queries) RevokeNodeCredentials(ctx context.Context, nodeID pgtype.UUID)
 	return err
 }
 
+const revokeOtherNodeCredentials = `-- name: RevokeOtherNodeCredentials :execrows
+UPDATE node_credentials SET revoked_at=clock_timestamp() WHERE node_id=$1 AND digest<>$2 AND revoked_at IS NULL
+`
+
+type RevokeOtherNodeCredentialsParams struct {
+	NodeID pgtype.UUID `json:"node_id"`
+	Digest []byte      `json:"digest"`
+}
+
+func (q *Queries) RevokeOtherNodeCredentials(ctx context.Context, arg RevokeOtherNodeCredentialsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeOtherNodeCredentials, arg.NodeID, arg.Digest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setNodeMode = `-- name: SetNodeMode :exec
 UPDATE nodes SET multiplier_bps=$2,
 status=CASE WHEN $3::boolean THEN 'maintenance' WHEN status='maintenance' THEN 'offline' ELSE status END
@@ -946,6 +1062,28 @@ func (q *Queries) SettledHead(ctx context.Context, arg SettledHeadParams) (int64
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const snapshotNode = `-- name: SnapshotNode :one
+SELECT id, created_at, name, region, tags, endpoint, api_version, status, multiplier_bps, last_seen_at FROM nodes WHERE id=$1
+`
+
+func (q *Queries) SnapshotNode(ctx context.Context, id pgtype.UUID) (Node, error) {
+	row := q.db.QueryRow(ctx, snapshotNode, id)
+	var i Node
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.Name,
+		&i.Region,
+		&i.Tags,
+		&i.Endpoint,
+		&i.ApiVersion,
+		&i.Status,
+		&i.MultiplierBps,
+		&i.LastSeenAt,
+	)
+	return i, err
 }
 
 const subscriptionByID = `-- name: SubscriptionByID :one

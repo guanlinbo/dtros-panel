@@ -217,6 +217,30 @@ UNIQUE (node_id, group_id)
 `expires_at` | `TIMESTAMPTZ NOT NULL` | 有效期
 `revoked_at` | `TIMESTAMPTZ` | 撤销
 
+### node_endpoints · 节点协议端点
+
+节点自报的对外端点，每个协议一行，只含客户端所需的公开参数。证书一律由公共 CA 签发，不存指纹，客户端按 SNI 正常校验。节点每次上报整体替换本节点全部行。REALITY 私钥、证书私钥和代理凭证不入库。
+
+字段 | 定义 | 说明
+---|---|---
+`node_id` | `UUID NOT NULL REFERENCES nodes(id)` | 节点，与 protocol 组成主键
+`protocol` | `TEXT NOT NULL CHECK (protocol IN ('vless_reality', 'hysteria2', 'anytls', 'trojan'))` | 协议
+`host` | `TEXT NOT NULL CHECK (host ~ '^[A-Za-z0-9.:-]{1,253}$')` | 客户端连接地址，节点未声明时取上报来源公网地址
+`port` | `INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535)` | 端口，Hysteria2 为 UDP
+`server_name` | `TEXT NOT NULL CHECK (server_name ~ '^[A-Za-z0-9.:-]{1,253}$')` | 客户端 SNI，节点域名
+`reality_public_key` | `TEXT CHECK (reality_public_key ~ '^[A-Za-z0-9_-]{43}$')` | X25519 公钥，base64url 无填充，仅 vless_reality
+`reality_short_id` | `TEXT CHECK (reality_short_id ~ '^([0-9a-f]{2}){0,8}$')` | short_id，仅 vless_reality
+`flow` | `TEXT NOT NULL DEFAULT '' CHECK (flow IN ('', 'xtls-rprx-vision'))` | VLESS 流控
+`obfs_password` | `TEXT NOT NULL DEFAULT '' CHECK (length(obfs_password) <= 128)` | Hysteria2 salamander 混淆密码，下发给所有订阅者
+`reported_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | 上报时间
+
+```sql
+PRIMARY KEY (node_id, protocol)
+CONSTRAINT endpoint_reality CHECK ((protocol = 'vless_reality') = (reality_public_key IS NOT NULL AND reality_short_id IS NOT NULL))
+CONSTRAINT endpoint_flow CHECK (flow = '' OR protocol = 'vless_reality')
+CONSTRAINT endpoint_obfs CHECK (obfs_password = '' OR protocol = 'hysteria2')
+```
+
 ### node_samples · 节点负载采样
 
 字段 | 定义 | 说明
@@ -897,3 +921,89 @@ settings.key = site.public 存储公开站名、介绍、联系信息、帮助�
 ## 017 设备命名
 
 登录设备复用 sessions.device_label。订阅设备单独存储 devices.device_label。两者都不参与鉴权，禁止在标签中保存密钥。
+
+## 020 自动续费尝试
+
+### renewal_attempts · 自动续费尝试
+
+只追加，代码不更新或删除记录（决策 0015）。迁移另预置 subscription.renewed 与 subscription.renew_failed 两个 zh-CN 站内信模板。
+
+字段 | 定义 | 说明
+---|---|---
+`subscription_id` | `UUID NOT NULL REFERENCES subscriptions(id)` | 订阅
+`period_end` | `TIMESTAMPTZ NOT NULL` | 尝试时订阅的到期时间，标识到期周期
+`attempt` | `SMALLINT NOT NULL CHECK (attempt BETWEEN 1 AND 10)` | 本周期第几次尝试，(subscription_id,period_end,attempt) 唯一
+`outcome` | `TEXT NOT NULL CHECK (outcome IN ('renewed','insufficient','unavailable','failed'))` | 成功、余额不足、套餐不可续费、其他失败
+`order_id` | `UUID REFERENCES orders(id)` | 续费订单，约束 renewal_order 要求仅 renewed 非空
+
+部分唯一索引 renewal_once (subscription_id,period_end) WHERE outcome='renewed' 保证每个到期周期至多续费一次。
+
+## 021 管理端资金工具
+
+payment_channels 的 known_provider 放宽为 balance、mock、manual，部分唯一索引 single_manual_channel 保证只有一个 manual 渠道，迁移内置停用的 manual 渠道承载人工补单收款。权限表新增 finance.adjust 并授予 owner 角色。账本原因新增 adjustment（决策 0016）。
+
+### balance_adjustments · 余额调整
+
+字段 | 定义 | 说明
+---|---|---
+`admin_id` | `UUID NOT NULL REFERENCES admins(id)` | 操作管理员
+`user_id` | `UUID NOT NULL REFERENCES users(id)` | 目标用户，索引 balance_adjustment_user (user_id,id DESC)
+`currency` | `TEXT NOT NULL CHECK (currency ~ '^[A-Z]{3}$')` | 币种
+`amount` | `BIGINT NOT NULL CHECK (amount <> 0)` | 正为补发，负为扣回，最小单位
+`reason` | `TEXT NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 200)` | 原因，进入审计，不进入日志
+`idempotency_key` | `TEXT NOT NULL UNIQUE` | 8 至 128 字符
+`request_hash` | `BYTEA NOT NULL` | SHA-256(用户, 币种, 金额, 原因)，32 字节，同键不同内容返回 409
+`transaction_id` | `UUID NOT NULL UNIQUE REFERENCES ledger_transactions(id)` | 对应账本凭证
+
+### manual_payments · 人工补单
+
+无独立 id，以 payment_id 为主键。
+
+字段 | 定义 | 说明
+---|---|---
+`payment_id` | `UUID PRIMARY KEY REFERENCES payments(id)` | manual 渠道的成功支付，external_id 为幂等键
+`admin_id` | `UUID NOT NULL REFERENCES admins(id)` | 操作管理员
+`order_id` | `UUID NOT NULL UNIQUE REFERENCES orders(id)` | 订单，每单至多一次人工补单
+`reason` | `TEXT NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 200)` | 线下收款说明
+
+## 022 兑换码与手动重置流量
+
+plan_versions 增加 reset_price BIGINT CHECK (reset_price >= 0)，为空表示不允许用户手动重置流量，0 为免费。权限表新增 redeem.manage 并授予 owner 角色。账本原因新增 redeem 与 traffic_reset，订阅事件原因新增 redeem:days、redeem:traffic 与 reset（决策 0017）。
+
+### redeem_batches · 兑换码批次
+
+字段 | 定义 | 说明
+---|---|---
+`admin_id` | `UUID NOT NULL REFERENCES admins(id)` | 创建者
+`name` | `TEXT NOT NULL` | 去空白后 1 至 80 字符
+`kind` | `TEXT NOT NULL CHECK (kind IN ('balance','days','traffic'))` | 权益类型
+`amount` | `BIGINT NOT NULL CHECK (amount > 0)` | balance 为币种最小单位，days 为天数（至多 3650），traffic 为 Byte
+`currency` | `CHAR(3)` | 仅 balance 且必填（约束 redeem_kind_fields）
+`plan_id` | `UUID REFERENCES plans(id)` | days、traffic 可限定套餐，balance 必须为空
+`code_count` | `INTEGER NOT NULL CHECK (code_count BETWEEN 1 AND 1000)` | 本批码数
+`max_uses` | `INTEGER NOT NULL DEFAULT 1` | 每码总兑换次数，1 至 100000
+`starts_at` | `TIMESTAMPTZ NOT NULL` | 生效时间
+`ends_at` | `TIMESTAMPTZ NOT NULL` | 截止时间，须晚于 starts_at
+`disabled_at` | `TIMESTAMPTZ` | 整批停用时间，已发放权益不回收
+
+### redeem_codes · 兑换码
+
+无 created_at。明文只在生成响应中返回一次。
+
+字段 | 定义 | 说明
+---|---|---
+`batch_id` | `UUID NOT NULL REFERENCES redeem_batches(id)` | 批次，索引 redeem_code_batch (batch_id,id)
+`digest` | `BYTEA NOT NULL UNIQUE` | 规范化码的 SHA-256，32 字节
+`hint` | `TEXT NOT NULL CHECK (hint ~ '^[A-Z2-7]{4}$')` | 末 4 位，供管理员核对
+`uses` | `INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0)` | 已兑换次数，兑换事务内锁行加一
+
+### redemptions · 兑换记录
+
+不可变，禁止更新、删除和清空。(code_id,user_id) 唯一，索引 redemption_user (user_id,id)。
+
+字段 | 定义 | 说明
+---|---|---
+`code_id` | `UUID NOT NULL REFERENCES redeem_codes(id)` | 兑换码
+`user_id` | `UUID NOT NULL REFERENCES users(id)` | 兑换用户
+`subscription_id` | `UUID REFERENCES subscriptions(id)` | days、traffic 作用的订阅
+`transaction_id` | `UUID REFERENCES ledger_transactions(id)` | balance 对应的账本凭证，其他类型为空

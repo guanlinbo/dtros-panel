@@ -10,7 +10,7 @@ import (
 )
 
 func permissions() []string {
-	return []string{"users.read", "users.manage", "roles.manage", "audit.read", "plans.manage", "billing.manage", "nodes.manage", "routing.manage", "affiliate.manage", "support.manage", "content.manage", "reports.read"}
+	return []string{"users.read", "users.manage", "roles.manage", "audit.read", "plans.manage", "billing.manage", "nodes.manage", "routing.manage", "affiliate.manage", "support.manage", "content.manage", "reports.read", "finance.adjust", "redeem.manage"}
 }
 
 func addRole(ctx context.Context, q *db.Queries, name string, codes []string) (ID, error) {

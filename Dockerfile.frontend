@@ -11,4 +11,4 @@ RUN pnpm build
 FROM caddy:2.11.9-alpine
 COPY --from=ui /src/frontend/dist /srv/app
 COPY web/ /srv/panel/
-COPY deployments/Caddyfile /etc/caddy/Caddyfile
+COPY deployments/Caddyfile deployments/Caddyfile.prod deployments/routes.caddy /etc/caddy/

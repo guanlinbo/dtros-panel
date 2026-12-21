@@ -2,6 +2,8 @@ export const clients = [
   { format: 'clash', name: 'Clash Verge Rev', platform: 'Windows · macOS · Linux' },
   { format: 'sing-box', name: 'sing-box', platform: 'Android · iOS · macOS' },
   { format: 'surge', name: 'Surge', platform: 'iOS · macOS' },
+  // 通用分享链接订阅（Base64 URI 列表），各客户端的导入 URL Scheme 未经官方文档确认，只复制地址。
+  { format: 'links', name: 'v2rayN · Shadowrocket · Hiddify', platform: 'Windows · Android · iOS' },
 ] as const
 
 export type Format = (typeof clients)[number]['format']
@@ -11,7 +13,8 @@ export function importAddress(origin: string, format: Format, token: string) {
   return origin + '/api/v1/subscription/import/' + format + '/' + token
 }
 
-export function clientScheme(format: Format, address: string, name: string) {
+// clientScheme 返回客户端导入地址；为空表示该格式只能复制订阅地址手动添加。
+export function clientScheme(format: Format, address: string, name: string): string {
   const url = encodeURIComponent(address)
   switch (format) {
     case 'clash':
@@ -20,6 +23,8 @@ export function clientScheme(format: Format, address: string, name: string) {
       return 'sing-box://import-remote-profile?url=' + url + '#' + encodeURIComponent(name)
     case 'surge':
       return 'surge:///install-config?url=' + url
+    case 'links':
+      return ''
   }
 }
 

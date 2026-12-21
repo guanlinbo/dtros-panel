@@ -3,6 +3,9 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -10,6 +13,7 @@ import (
 
 	db "dtros.panel/backend/database/generated"
 	"dtros.panel/backend/internal/auth"
+	"dtros.panel/backend/internal/nodeagent"
 	"dtros.panel/backend/internal/nodes"
 	"dtros.panel/backend/internal/subscription"
 )
@@ -19,6 +23,58 @@ type NodeAPI struct {
 	Identity      IdentityAPI
 	Nodes         *nodes.Service
 	Subscriptions *subscription.Service
+	// Origin 为面板对外 HTTPS 源地址，用于生成节点安装命令；非 HTTPS 时不返回安装命令。
+	Origin string
+	// Dist 为节点程序目录，含 node-linux-amd64 与 node-linux-arm64，为空时下载返回 404。
+	Dist string
+}
+
+// nodeCreated 在一次性令牌之外附带安装命令。
+type nodeCreated struct {
+	nodes.Created
+	InstallCommand string `json:"install_command,omitempty"`
+}
+
+func (api NodeAPI) created(c nodes.Created, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := nodeCreated{Created: c}
+	if strings.HasPrefix(api.Origin, "https://") {
+		out.InstallCommand = nodeagent.InstallCommand(api.Origin, c.ID.String(), c.Token)
+	}
+	return out, nil
+}
+
+// 节点程序与安装脚本不含秘密，公开提供；只接受固定架构名，不拼接任意路径。
+func (api NodeAPI) installScript(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(nodeagent.InstallScript)
+}
+
+func (api NodeAPI) distribution(w http.ResponseWriter, r *http.Request) {
+	arch := chi.URLParam(r, "arch")
+	if api.Dist == "" || (arch != "amd64" && arch != "arm64") {
+		reply(w, 404, string(auth.NotFound))
+		return
+	}
+	f, err := os.Open(filepath.Join(api.Dist, "node-linux-"+arch))
+	if err != nil {
+		reply(w, 404, string(auth.NotFound))
+		return
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		reply(w, 404, string(auth.NotFound))
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="dtros-node"`)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
 type addNodeRequest struct {
@@ -86,7 +142,7 @@ func (api NodeAPI) Mount(r chi.Router) {
 		return s.Nodes(ctx, x.actor, x.cursor)
 	}))
 	r.Post("/api/v1/admin/nodes", endpoint(id, administrator, func(ctx context.Context, x call, in addNodeRequest) (any, error) {
-		return withOTP(x, in.OTP, func(p auth.Approval) (any, error) { return s.AddNode(ctx, x.actor, p, in.NewNode) })
+		return withOTP(x, in.OTP, func(p auth.Approval) (any, error) { return api.created(s.AddNode(ctx, x.actor, p, in.NewNode)) })
 	}))
 	r.Patch("/api/v1/admin/nodes/{node}", endpoint(id, administrator, func(ctx context.Context, x call, in nodeModeRequest) (any, error) {
 		node, err := pathID(x, "node")
@@ -102,7 +158,7 @@ func (api NodeAPI) Mount(r chi.Router) {
 		if err != nil {
 			return nil, err
 		}
-		return withOTP(x, in.OTP, func(p auth.Approval) (any, error) { return s.Rotate(ctx, x.actor, p, node) })
+		return withOTP(x, in.OTP, func(p auth.Approval) (any, error) { return api.created(s.Rotate(ctx, x.actor, p, node)) })
 	}))
 	r.Post("/api/v1/admin/node-groups/{group}/members", endpoint(id, administrator, func(ctx context.Context, x call, in memberRequest) (any, error) {
 		group, err := pathID(x, "group")
@@ -167,6 +223,20 @@ func (api NodeAPI) Mount(r chi.Router) {
 	}))
 	r.Post("/api/v1/node/heartbeat", nodeEndpoint(api, func(ctx context.Context, n db.Node, _ call, in heartbeatRequest) (any, error) {
 		return nil, s.Heartbeat(ctx, n, in.LoadBps, in.Connections)
+	}))
+	r.Get("/api/v1/node/install.sh", api.installScript)
+	r.Get("/api/v1/node/dist/{arch}", api.distribution)
+	r.Post("/api/v1/node/credential", nodeEndpoint(api, func(ctx context.Context, n db.Node, x call, _ empty) (any, error) {
+		return s.Renew(ctx, n, x.http.Header.Get("Authorization"))
+	}))
+	r.Post("/api/v1/node/credential/confirm", nodeEndpoint(api, func(ctx context.Context, n db.Node, x call, _ empty) (any, error) {
+		return nil, s.Confirm(ctx, n, x.http.Header.Get("Authorization"))
+	}))
+	r.Post("/api/v1/node/endpoints", nodeEndpoint(api, func(ctx context.Context, n db.Node, x call, in nodes.EndpointReport) (any, error) {
+		return nil, s.ReportEndpoints(ctx, n, x.client.IP, in)
+	}))
+	r.Get("/api/v1/node/snapshot", nodeEndpoint(api, func(ctx context.Context, n db.Node, _ call, _ empty) (any, error) {
+		return s.Config(ctx, n.ID)
 	}))
 	r.Get("/api/v1/node/users", nodeEndpoint(api, func(ctx context.Context, n db.Node, _ call, _ empty) (any, error) {
 		return s.Users(ctx, n)

@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 /bin/
-coverage*
+/coverage*
 *.test
 *.exe
 *.out

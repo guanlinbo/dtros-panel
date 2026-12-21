@@ -24,7 +24,7 @@ func (q *Queries) AddGroup(ctx context.Context, name string) (pgtype.UUID, error
 
 const catalog = `-- name: Catalog :many
 SELECT v.id AS version_id,v.plan_id,v.name,v.revision,v.description,v.period,v.period_count,v.price::text AS price,v.currency,
-v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,
+v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,v.reset_price,
 p.public,p.sort_weight,p.stock,
 ARRAY(SELECT g.group_id FROM plan_groups g WHERE g.version_id=v.id ORDER BY g.group_id)::uuid[] AS group_ids
 FROM plans p JOIN plan_versions v ON p.id=v.plan_id
@@ -57,6 +57,7 @@ type CatalogRow struct {
 	Upgradable  bool          `json:"upgradable"`
 	ResetRule   string        `json:"reset_rule"`
 	Tier        int32         `json:"tier"`
+	ResetPrice  pgtype.Int8   `json:"reset_price"`
 	Public      bool          `json:"public"`
 	SortWeight  int64         `json:"sort_weight"`
 	Stock       pgtype.Int8   `json:"stock"`
@@ -89,6 +90,7 @@ func (q *Queries) Catalog(ctx context.Context, arg CatalogParams) ([]CatalogRow,
 			&i.Upgradable,
 			&i.ResetRule,
 			&i.Tier,
+			&i.ResetPrice,
 			&i.Public,
 			&i.SortWeight,
 			&i.Stock,
@@ -207,7 +209,7 @@ func (q *Queries) LockPlan(ctx context.Context, id pgtype.UUID) (Plan, error) {
 }
 
 const planTerms = `-- name: PlanTerms :one
-SELECT id,plan_id,name,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier
+SELECT id,plan_id,name,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier,reset_price
 FROM plan_versions WHERE id=$1
 `
 
@@ -228,6 +230,7 @@ type PlanTermsRow struct {
 	Upgradable  bool        `json:"upgradable"`
 	ResetRule   string      `json:"reset_rule"`
 	Tier        int32       `json:"tier"`
+	ResetPrice  pgtype.Int8 `json:"reset_price"`
 }
 
 func (q *Queries) PlanTerms(ctx context.Context, id pgtype.UUID) (PlanTermsRow, error) {
@@ -250,13 +253,14 @@ func (q *Queries) PlanTerms(ctx context.Context, id pgtype.UUID) (PlanTermsRow, 
 		&i.Upgradable,
 		&i.ResetRule,
 		&i.Tier,
+		&i.ResetPrice,
 	)
 	return i, err
 }
 
 const publishPlan = `-- name: PublishPlan :one
-INSERT INTO plan_versions(plan_id,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+INSERT INTO plan_versions(plan_id,revision,description,period,period_count,price,currency,quota_bytes,device_limit,rate_bps,renewable,upgradable,reset_rule,tier,reset_price)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 RETURNING id
 `
 
@@ -275,6 +279,7 @@ type PublishPlanParams struct {
 	Upgradable  bool        `json:"upgradable"`
 	ResetRule   string      `json:"reset_rule"`
 	Tier        int32       `json:"tier"`
+	ResetPrice  pgtype.Int8 `json:"reset_price"`
 }
 
 func (q *Queries) PublishPlan(ctx context.Context, arg PublishPlanParams) (pgtype.UUID, error) {
@@ -293,6 +298,7 @@ func (q *Queries) PublishPlan(ctx context.Context, arg PublishPlanParams) (pgtyp
 		arg.Upgradable,
 		arg.ResetRule,
 		arg.Tier,
+		arg.ResetPrice,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -330,7 +336,7 @@ func (q *Queries) SetPlanGroups(ctx context.Context, arg SetPlanGroupsParams) er
 
 const versions = `-- name: Versions :many
 SELECT v.id AS version_id,v.plan_id,v.name,v.revision,v.description,v.period,v.period_count,v.price::text AS price,v.currency,
-v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,
+v.quota_bytes::text AS quota_bytes,v.device_limit,v.rate_bps::text AS rate_bps,v.renewable,v.upgradable,v.reset_rule,v.tier,v.reset_price,
 ARRAY(SELECT g.group_id FROM plan_groups g WHERE g.version_id=v.id ORDER BY g.group_id)::uuid[] AS group_ids
 FROM plan_versions v WHERE v.plan_id=$1 AND ($2::uuid IS NULL OR v.id<$2::uuid)
 ORDER BY v.id DESC LIMIT 50
@@ -358,6 +364,7 @@ type VersionsRow struct {
 	Upgradable  bool          `json:"upgradable"`
 	ResetRule   string        `json:"reset_rule"`
 	Tier        int32         `json:"tier"`
+	ResetPrice  pgtype.Int8   `json:"reset_price"`
 	GroupIds    []pgtype.UUID `json:"group_ids"`
 }
 
@@ -387,6 +394,7 @@ func (q *Queries) Versions(ctx context.Context, arg VersionsParams) ([]VersionsR
 			&i.Upgradable,
 			&i.ResetRule,
 			&i.Tier,
+			&i.ResetPrice,
 			&i.GroupIds,
 		); err != nil {
 			return nil, err

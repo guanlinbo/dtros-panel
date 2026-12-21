@@ -9,7 +9,7 @@ check: build test
 race:
 	go test -race ./...
 integration:
-	go test -count=1 -race -tags=integration -timeout=4m ./tests
+	go test -count=1 -race -tags=integration -timeout=6m ./tests
 coverage:
 	sh scripts/coverage.sh
 bench:

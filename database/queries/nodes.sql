@@ -3,7 +3,7 @@ INSERT INTO nodes(name,region,tags,endpoint,api_version,status,multiplier_bps)
 VALUES ($1,$2,$3,$4,1,'offline',$5) RETURNING id;
 
 -- name: AddNodeCredential :exec
-INSERT INTO node_credentials(node_id,digest,expires_at) VALUES ($1,$2,clock_timestamp()+interval '365 days');
+INSERT INTO node_credentials(node_id,digest,expires_at) VALUES ($1,$2,clock_timestamp()+make_interval(days => sqlc.arg(days)::int));
 
 -- name: RevokeNodeCredentials :exec
 UPDATE node_credentials SET revoked_at=clock_timestamp() WHERE node_id=$1 AND revoked_at IS NULL;
@@ -35,7 +35,7 @@ INSERT INTO node_samples(node_id,load_bps,connections) VALUES ($1,$2,$3);
 
 -- name: MarkOffline :execrows
 UPDATE nodes SET status='offline'
-WHERE status='online' AND (last_seen_at IS NULL OR last_seen_at<now()-interval '2 minutes');
+WHERE status='online' AND (last_seen_at IS NULL OR last_seen_at<now()-make_interval(secs => sqlc.arg(seconds)::int));
 
 -- name: LockGroup :one
 SELECT id FROM node_groups WHERE id=$1 FOR UPDATE;
@@ -46,8 +46,11 @@ INSERT INTO node_members(node_id,group_id) VALUES ($1,$2) ON CONFLICT DO NOTHING
 -- name: DropMember :execrows
 DELETE FROM node_members WHERE node_id=$1 AND group_id=$2;
 
+-- name: SnapshotNode :one
+SELECT * FROM nodes WHERE id=$1;
+
 -- name: NodeUsers :many
-SELECT s.id AS subscription_id,k.id AS key_id,v.device_limit,v.rate_bps
+SELECT s.id AS subscription_id,k.id AS key_id,v.device_limit,v.rate_bps,s.version_id,s.expires_at
 FROM subscriptions s
 JOIN users u ON u.id=s.user_id AND u.status='active' AND u.verified_at IS NOT NULL
 JOIN plan_versions v ON v.id=s.version_id
@@ -178,3 +181,21 @@ SELECT node_id,bucket,upload_bytes::text AS upload_bytes,download_bytes::text AS
 FROM traffic_rollups WHERE subscription_id=$1 AND grain='hour'
 AND (sqlc.narg(before)::timestamptz IS NULL OR bucket<sqlc.narg(before)::timestamptz)
 ORDER BY bucket DESC,node_id LIMIT 200;
+
+-- name: CountNodeCredentials :one
+SELECT count(*) FROM node_credentials WHERE node_id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp();
+
+-- name: RevokeOtherNodeCredentials :execrows
+UPDATE node_credentials SET revoked_at=clock_timestamp() WHERE node_id=$1 AND digest<>$2 AND revoked_at IS NULL;
+
+-- name: DropNodeEndpoints :exec
+DELETE FROM node_endpoints WHERE node_id=$1;
+
+-- name: AddNodeEndpoint :exec
+INSERT INTO node_endpoints(node_id,protocol,host,port,server_name,reality_public_key,reality_short_id,flow,obfs_password)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);
+
+-- name: AdminNodeEndpoints :many
+SELECT node_id,protocol,host,port,server_name,reported_at FROM node_endpoints
+WHERE node_id = ANY(sqlc.arg(node_ids)::uuid[])
+ORDER BY node_id, array_position(ARRAY['vless_reality','hysteria2','anytls','trojan'], protocol);

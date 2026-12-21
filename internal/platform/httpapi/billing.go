@@ -83,6 +83,10 @@ func (api BillingAPI) callback(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, "ok")
 }
 
+type renewalResult struct {
+	Last *billing.Renewal `json:"last"`
+}
+
 func (api BillingAPI) Mount(r chi.Router) {
 	id, b := api.Identity, api.Billing
 	r.Post("/api/v1/payments/callback/{channel}", api.callback)
@@ -91,6 +95,15 @@ func (api BillingAPI) Mount(r chi.Router) {
 	}))
 	r.Get("/api/v1/wallet", endpoint(id, user, func(ctx context.Context, x call, _ empty) (any, error) {
 		return b.Wallet(ctx, x.actor.ID)
+	}))
+	// 最近一次自动续费尝试，没有记录时 last 为 null。
+	r.Get("/api/v1/subscriptions/{subscription}/renewal", endpoint(id, user, func(ctx context.Context, x call, _ empty) (any, error) {
+		sub, err := pathID(x, "subscription")
+		if err != nil {
+			return nil, err
+		}
+		last, err := b.LastRenewal(ctx, x.actor.ID, sub)
+		return renewalResult{last}, err
 	}))
 	r.Get("/api/v1/wallet/entries", endpoint(id, user, func(ctx context.Context, x call, _ empty) (any, error) {
 		return b.Entries(ctx, x.actor.ID, x.cursor)
@@ -180,4 +193,5 @@ func (api BillingAPI) Mount(r chi.Router) {
 		}
 		return nil, b.Resolve(ctx, x.actor, p, rec)
 	}))
+	api.mountAdminTools(r)
 }

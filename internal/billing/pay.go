@@ -17,9 +17,6 @@ import (
 	"dtros.panel/backend/internal/subscription"
 )
 
-// 单笔充值上限，按币种最小单位计。
-const maxDeposit = 1_000_000_000
-
 type Payment struct {
 	ID         ID                 `json:"id"`
 	OrderID    ID                 `json:"order_id"`
@@ -68,39 +65,47 @@ func payable(ctx context.Context, q *db.Queries, user, order ID) (db.Order, erro
 func (s *Service) PayBalance(ctx context.Context, user, order ID) (ID, error) {
 	var target ID
 	err := s.tx(ctx, func(_ pgx.Tx, q *db.Queries) error {
-		o, err := payable(ctx, q, user, order)
-		if err != nil {
-			return err
-		}
-		if o.State != "pending" || o.Kind == "deposit" {
-			return auth.Conflict
-		}
-		reserved, err := subscription.Reserve(ctx, q, o)
-		if err != nil {
-			return err
-		}
-		if err = q.SetReserved(ctx, db.SetReservedParams{ID: o.ID, Reserved: reserved}); err != nil {
-			return err
-		}
-		channel, err := q.BalanceChannel(ctx)
-		if err != nil {
-			return err
-		}
-		if _, err = q.AddPayment(ctx, db.AddPaymentParams{OrderID: o.ID, ChannelID: channel, Amount: o.Amount, Currency: o.Currency, State: "succeeded"}); err != nil {
-			return err
-		}
-		if err = transition(ctx, q, o.ID, "paid", "balance"); err != nil {
-			return err
-		}
-		if err = spend(ctx, q, o); err != nil {
-			return err
-		}
-		if target, err = subscription.Fulfil(ctx, q, o.ID); err != nil {
-			return err
-		}
-		return s.accrue(ctx, q, o.ID)
+		var err error
+		target, err = s.payBalance(ctx, q, user, order)
+		return err
 	})
 	return target, err
+}
+
+// payBalance 是 PayBalance 的事务内实现，自动续费在同一事务内复用。
+func (s *Service) payBalance(ctx context.Context, q *db.Queries, user, order ID) (ID, error) {
+	o, err := payable(ctx, q, user, order)
+	if err != nil {
+		return ID{}, err
+	}
+	if o.State != "pending" || o.Kind == "deposit" {
+		return ID{}, auth.Conflict
+	}
+	reserved, err := subscription.Reserve(ctx, q, o)
+	if err != nil {
+		return ID{}, err
+	}
+	if err = q.SetReserved(ctx, db.SetReservedParams{ID: o.ID, Reserved: reserved}); err != nil {
+		return ID{}, err
+	}
+	channel, err := q.BalanceChannel(ctx)
+	if err != nil {
+		return ID{}, err
+	}
+	if _, err = q.AddPayment(ctx, db.AddPaymentParams{OrderID: o.ID, ChannelID: channel, Amount: o.Amount, Currency: o.Currency, State: "succeeded"}); err != nil {
+		return ID{}, err
+	}
+	if err = transition(ctx, q, o.ID, "paid", "balance"); err != nil {
+		return ID{}, err
+	}
+	if err = spend(ctx, q, o); err != nil {
+		return ID{}, err
+	}
+	target, err := subscription.Fulfil(ctx, q, o.ID)
+	if err != nil {
+		return ID{}, err
+	}
+	return target, s.accrue(ctx, q, o.ID)
 }
 
 // Start 为订单创建外部渠道的待支付记录。重复调用返回同一记录，换渠道冲突。
@@ -136,7 +141,7 @@ func (s *Service) Start(ctx context.Context, user, order, channel ID) (Payment, 
 		if err != nil {
 			return err
 		}
-		if err = q.StartPaying(ctx, db.StartPayingParams{ID: o.ID, Reserved: reserved}); err != nil {
+		if err = q.StartPaying(ctx, db.StartPayingParams{ID: o.ID, Reserved: reserved, Minutes: s.payMinutes}); err != nil {
 			return err
 		}
 		if err = record(ctx, q, o.ID, "paying", "payment"); err != nil {
@@ -181,7 +186,7 @@ type deposit struct {
 // Deposit 创建充值订单。幂等键与套餐订单共用同一命名空间。
 func (s *Service) Deposit(ctx context.Context, user ID, key string, amount int64, currency string) (subscription.Intent, error) {
 	var o db.Order
-	if !validKey(key) || amount <= 0 || amount > maxDeposit || !validCurrency(currency) {
+	if !validKey(key) || amount <= 0 || amount > s.maxDeposit || !validCurrency(currency) {
 		return subscription.Intent{}, auth.Invalid
 	}
 	snap, err := json.Marshal(deposit{"deposit", user, amount, currency})

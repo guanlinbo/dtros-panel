@@ -1,0 +1,13 @@
+# 生产：PANEL_DOMAIN 自动签发证书（PANEL_TLS 为 ACME 联系邮箱，或 internal 使用 Caddy 内部 CA，仅供测试）。
+# 80 端口用于 HTTP-01 验证并跳转 HTTPS。:8080 仅供容器健康检查与宿主回环访问。
+{
+    admin off
+}
+{$PANEL_DOMAIN} {
+    tls {$PANEL_TLS}
+    header Strict-Transport-Security "max-age=31536000"
+    import /etc/caddy/routes.caddy
+}
+:8080 {
+    import /etc/caddy/routes.caddy
+}
