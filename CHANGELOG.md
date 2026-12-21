@@ -5,6 +5,7 @@
 - 加密备份与附件联合恢复（决策 0019）：新增 /app/seal（filippo.io/age v1.4.0，只接受 age1pq1 后量子混合公钥）、scripts/backup-encrypted.sh 与 scripts/restore-encrypted.sh。数据库与附件一并加密备份，明文不落盘，按份数保留；恢复到新库与新卷，核对每条附件记录都有同名同大小的文件。
 - 数据库连接隔离（决策 0018）：Compose 新增一次性服务 dbcerts（/app/dbcert，标准库签发私有 CA 与服务端证书），PostgreSQL 以 TLS 1.3 启动，pg_hba 拒绝明文 TCP 并要求 SCRAM；迁移器、API、Worker 与 roles 以 sslmode=verify-full 连接并带 application_name。新配置 DTROS_DATABASE_REQUIRE_TLS（Compose 为 true）使进程拒绝非 verify-full 连接串。
 - 数据库角色连接上限（DTROS_DB_*_CONN_LIMIT，默认 5、20、20）由 roles 服务设置；新增 scripts/db-rotate.sh 轮换四个数据库口令与服务端证书。
+- 修复：CI 下载固定版本 sing-box 1.14.10（校验 SHA-256）并设置 DTROS_SINGBOX，此前 nodeagent 端到端测试在 CI 跳过，覆盖率 71.65% 低于门槛；.gitignore 的 coverage* 误忽略 scripts/coverage.sh，改为只匹配仓库根目录。
 - 修复：CI 的开发环境步骤与 scripts/preview.sh 未生成三个数据库角色口令，自决策 0014 起 Compose 会拒绝启动。
 - PostgreSQL 审计日志：连接与认证、断开、DDL 与角色变更、锁等待，前缀含角色、库、进程名与来源。全部 Compose 服务日志按 10 MB × 5 轮转。
 - 余额自动续费（Goose 020，决策 0015）：Worker 每分钟为开启自动续费、24 小时内到期的订阅从钱包续费，每个到期周期至多 3 次、至多成功 1 次；失败按余额不足、套餐不可续费和其他原因归类并发站内信。新增 GET /subscriptions/{id}/renewal。
