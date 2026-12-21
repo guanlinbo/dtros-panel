@@ -146,6 +146,16 @@ func (api CommerceAPI) Mount(r chi.Router) {
 		}
 		return nil, subs.Change(ctx, x.actor.ID, sub, b.Action)
 	}))
+	r.Post("/api/v1/subscriptions/{subscription}/reset", endpoint(id, user, func(ctx context.Context, x call, _ empty) (any, error) {
+		sub, err := pathID(x, "subscription")
+		if err != nil {
+			return nil, err
+		}
+		if err = id.External.Auth.Limit(ctx, "traffic-reset", x.actor.ID.String(), 5); err != nil {
+			return nil, err
+		}
+		return subs.ResetTraffic(ctx, x.actor.ID, sub)
+	}))
 	r.Post("/api/v1/subscriptions/{subscription}/key", endpoint(id, user, func(ctx context.Context, x call, b subscriptionKeyRequest) (any, error) {
 		sub, err := pathID(x, "subscription")
 		if err != nil {

@@ -26,7 +26,7 @@ POST /auth/login 提交 email、password、可选 device 和 otp。启用双因�
 |退出|POST /auth/logout、/auth/logout-all，均无正文|
 |登录设备|GET /devices，POST /devices/revoke 提交 session_id。这里管理登录会话，订阅设备另行实现|
 |资料与历史|GET /user/profile、PATCH /user/profile 提交 display_name、GET /user/login-history|
-|找回密码|POST /auth/code 指定 reset，再 POST /auth/reset 提交 email、code、password。保留已绑定的 MFA|
+|找回密码|POST /auth/code 指定 reset，再 POST /auth/reset 提交 email、code、password。保留已绑定的 MFA。邮箱尚未验证的账户（管理员代建或被管理员改邮箱）在此同时完成验证|
 |更改邮箱|先 POST /user/email/code 提交新 email，再 POST /user/email 提交新 email、code 及当前凭证|
 |更改密码或注销|POST /user/password 传 new_password，POST /user/close 执行软注销。两者都要求当前凭证。保留历史账户 ID 和邮箱唯一约束|
 

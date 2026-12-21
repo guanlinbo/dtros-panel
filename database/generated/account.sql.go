@@ -271,6 +271,15 @@ func (q *Queries) MailCode(ctx context.Context, arg MailCodeParams) error {
 	return err
 }
 
+const markVerified = `-- name: MarkVerified :exec
+UPDATE users SET verified_at=now() WHERE id=$1 AND verified_at IS NULL
+`
+
+func (q *Queries) MarkVerified(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markVerified, id)
+	return err
+}
+
 const profile = `-- name: Profile :one
 SELECT email,status,coalesce(display_name,'')::text AS display_name,created_at,
 EXISTS(SELECT FROM auth_factors WHERE user_id=users.id AND kind='totp') AS totp

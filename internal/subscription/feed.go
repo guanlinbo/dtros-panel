@@ -110,12 +110,16 @@ type Adapter func([]db.VisibleNodesRow, string) any
 type Feed struct {
 	Credential string               `json:"credential"`
 	Nodes      []db.VisibleNodesRow `json:"nodes"`
+	// Endpoints 供客户端配置导出使用，不进入 JSON 格式。
+	Endpoints []db.VisibleEndpointsRow `json:"-"`
 }
 
 func adapter(format string) Adapter {
 	switch format {
 	case "json":
-		return func(nodes []db.VisibleNodesRow, credential string) any { return Feed{credential, nodes} }
+		return func(nodes []db.VisibleNodesRow, credential string) any {
+			return Feed{Credential: credential, Nodes: nodes}
+		}
 	case "text":
 		return func(nodes []db.VisibleNodesRow, _ string) any {
 			lines := make([]string, 0, len(nodes))
@@ -147,6 +151,7 @@ func (s *Service) Download(ctx context.Context, key, device, format string) (any
 // 普通拉取和客户端导入共用一致的授权、设备绑定和访问记录。
 func (s *Service) fetch(ctx context.Context, keyDigest []byte, device, format string) (Feed, error) {
 	var nodes []db.VisibleNodesRow
+	var endpoints []db.VisibleEndpointsRow
 	var credential string
 	var denied bool
 	err := s.tx(ctx, func(q *db.Queries) error {
@@ -190,7 +195,10 @@ func (s *Service) fetch(ctx context.Context, keyDigest []byte, device, format st
 		if err != nil {
 			return err
 		}
-		if format != "json" && format != "text" && len(compatible(nodes)) == 0 {
+		if endpoints, err = q.VisibleEndpoints(ctx, v.ID); err != nil {
+			return err
+		}
+		if format != "json" && format != "text" && len(supported(compatible(nodes, endpoints), format)) == 0 {
 			return auth.Unavailable
 		}
 		log.DeviceID, err = bind(ctx, q, row.ID, device, v.DeviceLimit)
@@ -216,5 +224,5 @@ func (s *Service) fetch(ctx context.Context, keyDigest []byte, device, format st
 	if denied {
 		return Feed{}, auth.Denied
 	}
-	return Feed{credential, nodes}, nil
+	return Feed{Credential: credential, Nodes: nodes, Endpoints: endpoints}, nil
 }

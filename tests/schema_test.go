@@ -81,7 +81,7 @@ func TestSchema(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		steps, err := p.Up(ctx)
 		requireOK(t, err)
-		if len(steps) != 18 {
+		if len(steps) != 22 {
 			t.Fatalf("migrated %d steps", len(steps))
 		}
 		requireOK(t, database.Ready(pool)(ctx))
@@ -167,6 +167,28 @@ func TestSchema(t *testing.T) {
 		requireOK(t, pool.QueryRow(ctx, "SELECT tableoid::regclass::text FROM traffic_usage").Scan(&partition))
 		if partition == "traffic_usage_default" {
 			t.Fatal("wrong partition")
+		}
+		// 兜底分区已有数据：5 个月后的用量先落入默认分区，预建时整体迁入新分区，默认分区清空，结果可重复执行。
+		exec(t, pool, `INSERT INTO traffic_usage(report_id,subscription_id,period_id,measured_at,upload_bytes,download_bytes,multiplier_bps,charged_bytes)
+ SELECT r.id,r.subscription_id,p.id,date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '5 months 1 day',1,1,10000,2
+ FROM traffic_reports r CROSS JOIN traffic_periods p`)
+		var stranded, created int
+		requireOK(t, pool.QueryRow(ctx, "SELECT count(*) FROM traffic_usage_default").Scan(&stranded))
+		if stranded != 1 {
+			t.Fatalf("future usage not in default partition: %d", stranded)
+		}
+		requireOK(t, pool.QueryRow(ctx, "SELECT ensure_traffic_partitions(6)").Scan(&created))
+		var moved string
+		requireOK(t, pool.QueryRow(ctx, "SELECT tableoid::regclass::text FROM traffic_usage WHERE charged_bytes=2").Scan(&moved))
+		requireOK(t, pool.QueryRow(ctx, "SELECT count(*) FROM traffic_usage_default").Scan(&stranded))
+		now := time.Now().UTC()
+		want := "traffic_usage_" + time.Date(now.Year(), now.Month()+5, 1, 0, 0, 0, 0, time.UTC).Format("200601")
+		if created < 1 || stranded != 0 || moved != want {
+			t.Fatalf("partition backfill created=%d stranded=%d moved=%s want %s", created, stranded, moved, want)
+		}
+		requireOK(t, pool.QueryRow(ctx, "SELECT ensure_traffic_partitions(6)").Scan(&created))
+		if created != 0 {
+			t.Fatalf("second run created %d partitions", created)
 		}
 		reject(t, pool, "23514", "UPDATE plan_versions SET price=1")
 	})

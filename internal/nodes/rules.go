@@ -25,12 +25,7 @@ type Rule struct {
 }
 
 // Canonical 是规范化后的规则，也是节点载荷中的规则格式。
-type Canonical struct {
-	Priority int64  `json:"priority"`
-	Action   string `json:"action"`
-	Kind     string `json:"kind"`
-	Target   string `json:"target"`
-}
+type Canonical = routing.PublishedRule
 
 func host(value string) (string, bool) {
 	v := strings.TrimSpace(value)

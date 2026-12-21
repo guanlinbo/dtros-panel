@@ -40,7 +40,7 @@ SELECT * FROM orders WHERE id=$1 AND user_id=$2 FOR UPDATE;
 UPDATE orders SET state=$2 WHERE id=$1;
 
 -- name: StartPaying :exec
-UPDATE orders SET state='paying',reserved=$2,expires_at=clock_timestamp()+interval '30 minutes' WHERE id=$1;
+UPDATE orders SET state='paying',reserved=$2,expires_at=clock_timestamp()+make_interval(mins => sqlc.arg(minutes)::int) WHERE id=$1;
 
 -- name: SetReserved :exec
 UPDATE orders SET reserved=$2 WHERE id=$1;
@@ -77,7 +77,7 @@ SELECT id,name,provider FROM payment_channels WHERE enabled AND provider<>'balan
 INSERT INTO payment_channels(name,provider,secret_ref,fee_bps) VALUES ($1,'mock',$2,$3) RETURNING id;
 
 -- name: EnableChannel :execrows
-UPDATE payment_channels SET enabled=$2 WHERE id=$1 AND provider<>'balance';
+UPDATE payment_channels SET enabled=$2 WHERE id=$1 AND provider='mock';
 
 -- name: AddPayment :one
 INSERT INTO payments(order_id,channel_id,external_id,amount,currency,fee,state)

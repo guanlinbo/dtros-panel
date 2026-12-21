@@ -2,7 +2,7 @@ openapi: 3.1.2
 info:
   title: DTROS Panel
   description: 身份认证、用户、管理员、套餐、订阅、钱包、支付、节点、访问路由、流量、优惠券、邀请返佣、工单、公告、通知、统计报表及基础设施。业务接口错误码见 docs/api.md。
-  version: 0.11.0
+  version: 0.12.0
 paths:
   /health/live:
     get:
@@ -587,6 +587,26 @@ paths:
         name: status
         schema:
           type: string
+    post:
+      operationId: adminCreateUser
+      summary: 代建用户（无密码，由本人经找回密码设置），需 users.manage 与动态码
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreateUserRequest'
   /api/v1/admin/users/status:
     post:
       operationId: moderate
@@ -1097,6 +1117,29 @@ paths:
         schema:
           type: string
           format: uuid
+  /api/v1/subscriptions/{subscription}/renewal:
+    get:
+      operationId: subscriptionRenewal
+      summary: 本人订阅最近一次自动续费尝试
+      description: 开启自动续费后，到期前 24 小时内从钱包余额续费，同一到期周期最多尝试 3 次。没有尝试记录时 last 为 null。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionRenewalResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: subscription
+        required: true
+        schema:
+          type: string
+          format: uuid
   /api/v1/subscriptions/{subscription}/state:
     post:
       operationId: changeSubscription
@@ -1125,6 +1168,28 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SubscriptionStateRequest'
+  /api/v1/subscriptions/{subscription}/reset:
+    post:
+      operationId: resetTraffic
+      summary: 用户手动重置本人订阅当期流量，套餐不允许、当期未用或余额不足时 409
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetTrafficResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: subscription
+        required: true
+        schema:
+          type: string
+          format: uuid
   /api/v1/subscriptions/{subscription}/key:
     post:
       operationId: subscriptionKey
@@ -1567,6 +1632,41 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/RefundRequest'
+  /api/v1/admin/orders/{order}/complete:
+    post:
+      operationId: completeOrder
+      summary: 人工补单：确认线下收款并按支付成功路径入账与履约，需 finance.adjust 与动态码
+      responses:
+        '200':
+          description: 成功；同一幂等键重放返回首次结果。充值单的 subscription_id 为空
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompleteOrderResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: order
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteOrderRequest'
   /api/v1/admin/reconciliations:
     get:
       operationId: reconciliations
@@ -1940,6 +2040,106 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/HeartbeatRequest'
+  /api/v1/node/install.sh:
+    get:
+      operationId: nodeInstallScript
+      summary: 节点一键安装脚本，不含秘密
+      security: []
+      responses:
+        '200':
+          description: Bash 安装脚本
+          content:
+            text/x-shellscript:
+              schema:
+                type: string
+  /api/v1/node/dist/{arch}:
+    get:
+      operationId: nodeDistribution
+      summary: 下载节点程序，未配置 DTROS_NODE_DIST 时 404
+      security: []
+      parameters:
+      - in: path
+        name: arch
+        required: true
+        schema:
+          type: string
+          enum: [amd64, arm64]
+      responses:
+        '200':
+          description: Linux 静态可执行文件
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+  /api/v1/node/credential:
+    post:
+      operationId: nodeRenewCredential
+      summary: 节点用现有凭证换发新令牌，旧令牌在确认前仍有效。同时有效超过 4 个时 409
+      responses:
+        '200':
+          description: 成功，令牌只返回一次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeRenewResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Node: []
+  /api/v1/node/credential/confirm:
+    post:
+      operationId: nodeConfirmCredential
+      summary: 保留本次请求所用凭证并撤销该节点其余凭证
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Node: []
+  /api/v1/node/endpoints:
+    post:
+      operationId: nodeReportEndpoints
+      summary: 节点上报对外协议端点，整体替换。host 为空时取请求来源公网地址
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Node: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeEndpointReport'
+  /api/v1/node/snapshot:
+    get:
+      operationId: nodeSnapshot
+      summary: 同一事务中的节点授权、套餐版本和路由快照
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeSnapshotResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Node: []
   /api/v1/node/users:
     get:
       operationId: nodeUsers
@@ -2012,6 +2212,118 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/TrafficRequest'
+  /api/v1/admin/redeem-batches:
+    get:
+      operationId: adminRedeemBatches
+      summary: 兑换码批次分页及已兑换次数，不含明文
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemBatchesResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: createRedeemBatch
+      summary: 批量生成兑换码，明文只在本响应中返回一次
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemGeneratedResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRedeemBatchRequest'
+  /api/v1/admin/redeem-batches/{batch}/codes:
+    get:
+      operationId: adminRedeemCodes
+      summary: 批次内兑换码的末 4 位与使用次数
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemCodesResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: batch
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /api/v1/admin/redeem-batches/{batch}/disable:
+    post:
+      operationId: disableRedeemBatch
+      summary: 停用整批兑换码，已兑换的权益不回收
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: batch
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OTPRequest'
+  /api/v1/redeem:
+    post:
+      operationId: redeemCode
+      summary: 兑换码兑换，每用户每分钟 5 次；过期、停用、用尽、已兑换或订阅不适用时 409 并返回具体错误码
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedeemRequest'
   /api/v1/admin/coupons:
     get:
       operationId: adminCoupons
@@ -3320,6 +3632,68 @@ paths:
         schema:
           type: string
           format: uuid
+    patch:
+      operationId: adminEditUser
+      summary: 修改用户邮箱与显示名；改邮箱撤销其全部会话并清除验证标记
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: user
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminEditUserRequest'
+  /api/v1/admin/users/{user}/balance:
+    post:
+      operationId: adminAdjustBalance
+      summary: 调整用户可用余额（正数补发、负数扣回），写入账本，需 finance.adjust 与动态码
+      responses:
+        '200':
+          description: 成功；同一幂等键重放返回首次结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdjustmentResult'
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - Bearer: []
+      parameters:
+      - in: path
+        name: user
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustBalanceRequest'
   /api/v1/site:
     get:
       operationId: siteContent
@@ -3614,6 +3988,7 @@ paths:
           - clash
           - sing-box
           - surge
+          - links
       - name: token
         in: path
         required: true
@@ -4524,6 +4899,12 @@ components:
                 - none
                 - calendar_month
                 - anniversary
+              reset_price:
+                type:
+                - integer
+                - 'null'
+                minimum: 0
+                description: 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许
               tier:
                 type: integer
                 minimum: 0
@@ -4629,6 +5010,12 @@ components:
                 - none
                 - calendar_month
                 - anniversary
+              reset_price:
+                type:
+                - integer
+                - 'null'
+                minimum: 0
+                description: 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许
               tier:
                 type: integer
                 minimum: 0
@@ -4788,6 +5175,15 @@ components:
                 type: boolean
               reset_rule:
                 type: string
+              reset_price:
+                type:
+                - integer
+                - 'null'
+                minimum: 0
+                description: 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许
+              currency:
+                type: string
+                description: 套餐币种
               quota_bytes:
                 type: string
                 pattern: ^[0-9]+$
@@ -4821,6 +5217,8 @@ components:
             - renewable
             - upgradable
             - reset_rule
+            - reset_price
+            - currency
             - quota_bytes
             - bonus_bytes
             - used_bytes
@@ -4886,6 +5284,15 @@ components:
               type: boolean
             reset_rule:
               type: string
+            reset_price:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+              description: 手动重置当期流量的价格（套餐币种最小单位），为空表示不允许
+            currency:
+              type: string
+              description: 套餐币种
             quota_bytes:
               type: string
               pattern: ^[0-9]+$
@@ -4919,6 +5326,8 @@ components:
           - renewable
           - upgradable
           - reset_rule
+          - reset_price
+          - currency
           - quota_bytes
           - bonus_bytes
           - used_bytes
@@ -5172,6 +5581,10 @@ components:
           - none
           - calendar_month
           - anniversary
+        reset_price:
+          type: string
+          pattern: ^[0-9]+$
+          description: 手动重置当期流量的价格，省略表示不允许，流量包与无限期套餐不可设置
         tier:
           type: integer
           minimum: 0
@@ -5777,6 +6190,108 @@ components:
       required:
       - enabled
       - otp
+    AdminCreateUserRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [active, pending]
+        display_name:
+          type: string
+          maxLength: 120
+        otp:
+          type: string
+      required: [email, status, display_name, otp]
+    AdminEditUserRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+          maxLength: 120
+        otp:
+          type: string
+      required: [email, display_name, otp]
+    AdjustBalanceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        amount:
+          type: string
+          pattern: ^-?[1-9][0-9]*$
+          description: 币种最小单位，正数补发、负数扣回，绝对值不超过 DTROS_MAX_DEPOSIT
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+        otp:
+          type: string
+      required: [amount, currency, reason, otp]
+    AdjustmentResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            transaction_id:
+              type: string
+              format: uuid
+            available:
+              type: string
+              pattern: ^-?[0-9]+$
+            currency:
+              type: string
+          required: [id, transaction_id, available, currency]
+      required: [code, request_id, data]
+    CompleteOrderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+        otp:
+          type: string
+      required: [reason, otp]
+    CompleteOrderResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          additionalProperties: false
+          properties:
+            subscription_id:
+              type:
+              - string
+              - 'null'
+              format: uuid
+          required: [subscription_id]
+      required: [code, request_id, data]
     RefundRequest:
       type: object
       additionalProperties: false
@@ -5788,6 +6303,269 @@ components:
       required:
       - revoke
       - otp
+    ResetTrafficResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          properties:
+            period_id:
+              type: string
+              format: uuid
+            charged:
+              type: string
+              pattern: ^[0-9]+$
+            currency:
+              type: string
+          required:
+          - period_id
+          - charged
+          - currency
+      required:
+      - code
+      - request_id
+      - data
+    CreateRedeemBatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        kind:
+          type: string
+          enum:
+          - balance
+          - days
+          - traffic
+        amount:
+          type: string
+          pattern: ^[1-9][0-9]*$
+          description: balance 为币种最小单位，days 为天（不超过 3650），traffic 为 Byte
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          description: 仅 balance 必填
+        plan_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: 仅 days 与 traffic 可用，限定可兑换的订阅套餐
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        max_uses:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: 每个码的总兑换次数，同一用户对同一码只能兑换一次
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        otp:
+          type: string
+      required:
+      - name
+      - kind
+      - amount
+      - count
+      - max_uses
+      - starts_at
+      - ends_at
+      - otp
+    RedeemGeneratedResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          properties:
+            batch_id:
+              type: string
+              format: uuid
+            codes:
+              type: array
+              items:
+                type: string
+                pattern: ^[A-Z2-7]{5}(-[A-Z2-7]{5}){3}$
+          required:
+          - batch_id
+          - codes
+      required:
+      - code
+      - request_id
+      - data
+    RedeemBatchesResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              created_at:
+                type: string
+                format: date-time
+              name:
+                type: string
+              kind:
+                type: string
+                enum:
+                - balance
+                - days
+                - traffic
+              amount:
+                type: string
+                pattern: ^[0-9]+$
+              currency:
+                type:
+                - string
+                - 'null'
+              plan_id:
+                type:
+                - string
+                - 'null'
+                format: uuid
+              count:
+                type: integer
+              max_uses:
+                type: integer
+              starts_at:
+                type: string
+                format: date-time
+              ends_at:
+                type: string
+                format: date-time
+              disabled_at:
+                type:
+                - string
+                - 'null'
+                format: date-time
+              redeemed:
+                type: integer
+            required:
+            - id
+            - created_at
+            - name
+            - kind
+            - amount
+            - currency
+            - plan_id
+            - count
+            - max_uses
+            - starts_at
+            - ends_at
+            - disabled_at
+            - redeemed
+      required:
+      - code
+      - request_id
+      - data
+    RedeemCodesResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              hint:
+                type: string
+                pattern: ^[A-Z2-7]{4}$
+              uses:
+                type: integer
+            required:
+            - id
+            - hint
+            - uses
+      required:
+      - code
+      - request_id
+      - data
+    RedeemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          maxLength: 64
+        subscription_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: 时长与流量类必填，余额类不得填写
+      required:
+      - code
+    RedeemResult:
+      type: object
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          properties:
+            kind:
+              type: string
+              enum:
+              - balance
+              - days
+              - traffic
+            amount:
+              type: string
+              pattern: ^[0-9]+$
+            currency:
+              type:
+              - string
+              - 'null'
+            subscription_id:
+              type:
+              - string
+              - 'null'
+              format: uuid
+          required:
+          - kind
+          - amount
+          - currency
+          - subscription_id
+      required:
+      - code
+      - request_id
+      - data
     OTPRequest:
       type: object
       additionalProperties: false
@@ -5851,6 +6629,9 @@ components:
             token:
               type: string
               pattern: ^node_[A-Z2-7]{52}$
+            install_command:
+              type: string
+              description: 面板 origin 为 HTTPS 时返回，可直接在 VPS 执行。令牌在安装时换发作废
           required:
           - id
           - token
@@ -5906,6 +6687,18 @@ components:
                 items:
                   type: string
                   format: uuid
+              protocols:
+                type: array
+                description: 节点自报的协议端点摘要，未上报时为空
+                items:
+                  type: object
+                  required: [protocol, host, port, server_name, reported_at]
+                  properties:
+                    protocol: {type: string, enum: [vless_reality, hysteria2, anytls, trojan]}
+                    host: {type: string}
+                    port: {type: integer}
+                    server_name: {type: string}
+                    reported_at: {type: string, format: date-time}
             required:
             - id
             - created_at
@@ -5917,6 +6710,7 @@ components:
             - multiplier_bps
             - last_seen_at
             - group_ids
+            - protocols
       required:
       - code
       - request_id
@@ -6338,6 +7132,82 @@ components:
       required:
       - load_bps
       - connections
+    NodeUser:
+      type: object
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+        credential:
+          type: string
+        device_limit:
+          type: integer
+        rate_bps:
+          type: string
+          pattern: ^[0-9]+$
+      required:
+      - subscription_id
+      - credential
+      - device_limit
+      - rate_bps
+    NodeEndpointReport:
+      type: object
+      additionalProperties: false
+      required: [host, endpoints]
+      properties:
+        host: {type: string, maxLength: 253, description: 客户端连接地址，公网 IP 或域名，可为空}
+        endpoints:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [protocol, port, server_name, reality_public_key, reality_short_id, flow, obfs_password]
+            properties:
+              protocol: {type: string, enum: [vless_reality, hysteria2, anytls, trojan]}
+              port: {type: integer, minimum: 1, maximum: 65535}
+              server_name: {type: string, maxLength: 253, description: 客户端 SNI，须为域名，证书由公共 CA 签发}
+              reality_public_key: {type: string, description: 仅 vless_reality，X25519 公钥 base64url}
+              reality_short_id: {type: string, pattern: '^([0-9a-f]{2}){0,8}$'}
+              flow: {type: string, enum: ['', xtls-rprx-vision]}
+              obfs_password: {type: string, maxLength: 128}
+    NodeRenewResult:
+      type: object
+      required: [code, request_id, data]
+      properties:
+        code: {type: string, const: ok}
+        request_id: {type: string}
+        data:
+          type: object
+          required: [token]
+          properties:
+            token: {type: string, pattern: '^node_[A-Z2-7]{52}$'}
+    NodeSnapshotResult:
+      type: object
+      required: [code, request_id, data]
+      properties:
+        code: {type: string, const: ok}
+        request_id: {type: string}
+        data:
+          type: object
+          required: [node_id, users, routing]
+          properties:
+            node_id: {type: string, format: uuid}
+            users:
+              type: array
+              items:
+                allOf:
+                - $ref: '#/components/schemas/NodeUser'
+                - type: object
+                  required: [version_id, expires_at]
+                  properties:
+                    version_id: {type: string, format: uuid}
+                    expires_at:
+                      type: [string, 'null']
+                      format: date-time
+            routing:
+              $ref: '#/components/schemas/NodeRoutingResult/properties/data'
     NodeUsersResult:
       type: object
       properties:
@@ -6349,23 +7219,7 @@ components:
         data:
           type: array
           items:
-            type: object
-            properties:
-              subscription_id:
-                type: string
-                format: uuid
-              credential:
-                type: string
-              device_limit:
-                type: integer
-              rate_bps:
-                type: string
-                pattern: ^[0-9]+$
-            required:
-            - subscription_id
-            - credential
-            - device_limit
-            - rate_bps
+            $ref: '#/components/schemas/NodeUser'
       required:
       - code
       - request_id
@@ -8517,6 +9371,53 @@ components:
                   format: uuid
             additionalProperties: false
       additionalProperties: false
+    SubscriptionRenewalResult:
+      type: object
+      required:
+      - code
+      - request_id
+      - data
+      properties:
+        code:
+          type: string
+          const: ok
+        request_id:
+          type: string
+        data:
+          type: object
+          required:
+          - last
+          properties:
+            last:
+              oneOf:
+              - type: 'null'
+              - type: object
+                required:
+                - created_at
+                - period_end
+                - attempt
+                - outcome
+                properties:
+                  created_at:
+                    type: string
+                    format: date-time
+                  period_end:
+                    type: string
+                    format: date-time
+                    description: 本次尝试续费的到期时间
+                  attempt:
+                    type: integer
+                    minimum: 1
+                  outcome:
+                    type: string
+                    enum:
+                    - renewed
+                    - insufficient
+                    - unavailable
+                    - failed
+                additionalProperties: false
+          additionalProperties: false
+      additionalProperties: false
     SubscriptionImportResult:
       type: object
       required:
@@ -8534,11 +9435,31 @@ components:
           required:
           - token
           - available
+          - formats
           properties:
             token:
               type: string
             available:
               type: integer
+              description: 可导出的代理项数
+            formats:
+              type: object
+              description: 各客户端格式可导出的代理项数；Surge 只能表达 Trojan，节点未开启 Trojan 时为 0
+              required:
+              - clash
+              - sing-box
+              - surge
+              - links
+              properties:
+                clash:
+                  type: integer
+                sing-box:
+                  type: integer
+                surge:
+                  type: integer
+                links:
+                  type: integer
+              additionalProperties: false
           additionalProperties: false
       additionalProperties: false
   securitySchemes:

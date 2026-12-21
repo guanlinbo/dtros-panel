@@ -4,10 +4,32 @@ import { Activity, ArrowRight, CalendarDays, Smartphone } from 'lucide-react'
 import { ImportLink, useSubscriptionImport } from './ImportPanel'
 import { api, useData, useUI, bytes, rate, date } from '../core'
 import { Renew } from './commerce'
+import { ResetTraffic } from './Redeem'
 import { Badge, Header, label, Quota, State, Table, useAction, usePages, useSubs } from './shared'
 import { dayInZone, totals, type Data, type Device, type Schema, type Sub, type Usage } from './logic'
 
 type History = Data<'SubscriptionHistoryResult'>[number]
+type Renewal = Data<'SubscriptionRenewalResult'>
+
+// LastRenewal 显示最近一次自动续费尝试；没有记录或加载失败时不显示。
+function LastRenewal({ id }: { id: string }) {
+  const { t } = useUI()
+  const q = useData<Renewal>('/subscriptions/' + id + '/renewal')
+  const last = q.data?.last
+  if (!last) return null
+  const outcome = {
+    renewed: t('已从余额续费', 'Renewed from balance', '已從餘額續費'),
+    insufficient: t('余额不足，未扣款', 'Balance too low, not charged', '餘額不足，未扣款'),
+    unavailable: t('当前套餐不支持续费', 'This plan cannot be renewed', '目前方案不支援續費'),
+    failed: t('处理失败，稍后重试', 'Failed, will retry', '處理失敗，稍後重試'),
+  }[last.outcome]
+  return (
+    <small className={last.outcome === 'renewed' ? 'muted' : 'error'} role="status">
+      {t('最近一次自动续费：', 'Last auto-renewal: ', '最近一次自動續費：')}
+      {date(last.created_at)} · {outcome}
+    </small>
+  )
+}
 type RouteNode = {
   id: string
   name: string
@@ -193,6 +215,13 @@ function Detail({ sub: s, refresh }: { sub: Sub; refresh: () => void }) {
         </div>
         {task.alert}
       </section>
+      <ResetTraffic
+        s={s}
+        done={() => {
+          refresh()
+          q.reload()
+        }}
+      />
       {credentials.panel}
       {s.renewable && (active || s.state === 'expired') && (
         <section className="card m-stack">
@@ -202,10 +231,12 @@ function Detail({ sub: s, refresh }: { sub: Sub; refresh: () => void }) {
             <>
               <small className="muted">
                 {t(
-                  '自动续费仅记录意向，暂不自动扣款。',
-                  'Auto-renewal records your preference only. No automatic charges yet.',
+                  '开启后，到期前 24 小时内按当前套餐价格从钱包余额自动续费，最多尝试 3 次。余额不足时会发站内信提醒，请及时充值或手动续费。',
+                  'When enabled, the subscription renews from your wallet balance at the current plan price within 24 hours before expiry, with up to 3 attempts. You will get a message if the balance is too low.',
+                  '開啟後，到期前 24 小時內按目前方案價格從錢包餘額自動續費，最多嘗試 3 次。餘額不足時會發送站內信提醒，請及時儲值或手動續費。',
                 )}
               </small>
+              {s.auto_renew && <LastRenewal id={s.id} />}
               <button disabled={task.busy} onClick={() => change(s.auto_renew ? 'auto_off' : 'auto_on')}>
                 {label(t, s.auto_renew ? 'auto_off' : 'auto_on')}
               </button>

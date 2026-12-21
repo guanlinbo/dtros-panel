@@ -8,6 +8,8 @@
 !frontend/src
 !api/sdk/schema.d.ts
 !deployments/Caddyfile
+!deployments/Caddyfile.prod
+!deployments/routes.caddy
 !web
 web/tests
 web/*.md

@@ -54,10 +54,12 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	subs, payments, fleet := subscription.New(pool), billing.New(pool, nil, billing.Options{}), nodes.New(pool, nil, ring)
+	subs, payments, fleet := subscription.New(pool), billing.New(pool, nil, billing.Options{}), nodes.New(pool, nil, ring, nodes.Options{TokenDays: c.NodeTokenDays, OfflineSeconds: c.NodeOfflineSeconds})
 	rewards := promotion.New(pool, nil, ring, promotion.Options{})
 	sweep := func(ctx context.Context) error {
-		return errors.Join(subs.Sweep(ctx), payments.Sweep(ctx), fleet.Sweep(ctx), rewards.Sweep(ctx))
+		// 自动续费先于过期处理，到期窗口内的订阅有机会在过期前续上。
+		_, renewErr := payments.Renew(ctx)
+		return errors.Join(renewErr, subs.Sweep(ctx), payments.Sweep(ctx), fleet.Sweep(ctx), rewards.Sweep(ctx))
 	}
 	// 单轮投递受 15 秒任务超时约束，Deliver 在剩余时间不足一封邮件时停止认领。
 	notices := notify.New(pool, nil, sender)

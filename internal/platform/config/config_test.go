@@ -52,6 +52,26 @@ func TestCommissionBounds(t *testing.T) {
 	}
 }
 
+func TestNodeBounds(t *testing.T) {
+	t.Setenv("DTROS_CONFIG", "../../../configs/development.yaml")
+	t.Setenv("DTROS_DATABASE_URL", "postgres://localhost/test")
+	c, err := Load()
+	if err != nil || c.NodeTokenDays != 365 || c.NodeOfflineSeconds != 120 {
+		t.Fatal("node defaults", c.NodeTokenDays, c.NodeOfflineSeconds, err)
+	}
+	if c.PayWindowMinutes != 30 || c.MaxDeposit != 1_000_000_000 {
+		t.Fatal("billing defaults", c.PayWindowMinutes, c.MaxDeposit)
+	}
+	for key, value := range map[string]string{"DTROS_NODE_TOKEN_DAYS": "3651", "DTROS_NODE_OFFLINE_SECONDS": "44", "DTROS_PAY_WINDOW_MINUTES": "4", "DTROS_MAX_DEPOSIT": "1000000000001"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := Load(); err == nil {
+				t.Fatal("out of range node option accepted")
+			}
+		})
+	}
+}
+
 func TestPprofAddress(t *testing.T) {
 	t.Setenv("DTROS_CONFIG", "../../../configs/development.yaml")
 	t.Setenv("DTROS_DATABASE_URL", "postgres://localhost/test")

@@ -44,6 +44,7 @@ type call struct {
 func failure(w http.ResponseWriter, err error) {
 	var pg *pgconn.PgError
 	var maxBytes *http.MaxBytesError
+	var reason interface{ Reason() string }
 	switch {
 	case errors.As(err, &maxBytes):
 		reply(w, 413, "too_large")
@@ -58,6 +59,9 @@ func failure(w http.ResponseWriter, err error) {
 	case errors.Is(err, auth.Limited):
 		w.Header().Set("Retry-After", "60")
 		reply(w, 429, string(auth.Limited))
+	case errors.As(err, &reason):
+		// 可向用户说明原因的冲突（例如兑换码已过期），以具体原因作为错误码。
+		reply(w, 409, reason.Reason())
 	case errors.Is(err, auth.Conflict), errors.As(err, &pg) && (pg.Code == "23505" || pg.Code == "23503"):
 		reply(w, 409, string(auth.Conflict))
 	case errors.Is(err, auth.Unavailable), errors.Is(err, context.DeadlineExceeded):

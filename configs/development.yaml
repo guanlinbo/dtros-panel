@@ -11,3 +11,7 @@ origin: http://localhost:8080
 commission_first_bps: 1000
 commission_renew_bps: 0
 commission_hold_hours: 168
+node_token_days: 365
+node_offline_seconds: 120
+pay_window_minutes: 30
+max_deposit: 1000000000

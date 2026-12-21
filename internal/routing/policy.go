@@ -132,3 +132,26 @@ func (p policy) allows(host string, addr netip.Addr, country string) bool {
 	}
 	return domainHit || ipHit || p.fallback
 }
+
+type PublishedRule struct {
+	Priority int64  `json:"priority"`
+	Action   string `json:"action"`
+	Kind     string `json:"kind"`
+	Target   string `json:"target"`
+}
+
+// Published 将单个已规范化的发布版本交给与数据库相同的匹配器。
+func Published(action string, rules []PublishedRule) (Snapshot, error) {
+	if action != "deny" && action != "allow" {
+		return Snapshot{}, errors.New("invalid default action")
+	}
+	rows := make([]generated.ActiveRoutingRulesRow, 0, len(rules)+1)
+	rows = append(rows, generated.ActiveRoutingRulesRow{DefaultAction: action})
+	for i, r := range rules {
+		if r.Kind == "" || (r.Action != "deny" && r.Action != "allow") || r.Priority < 0 || (i > 0 && rules[i-1].Priority >= r.Priority) {
+			return Snapshot{}, errors.New("invalid ordered rule")
+		}
+		rows = append(rows, generated.ActiveRoutingRulesRow{Kind: r.Kind, Target: r.Target, Action: r.Action, DefaultAction: action})
+	}
+	return compile(rows)
+}

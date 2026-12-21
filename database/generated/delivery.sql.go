@@ -275,6 +275,56 @@ func (q *Queries) TouchDevice(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const visibleEndpoints = `-- name: VisibleEndpoints :many
+SELECT e.node_id,e.protocol,e.host,e.port,e.server_name,e.reality_public_key,e.reality_short_id,e.flow,e.obfs_password
+FROM node_endpoints e JOIN nodes n ON n.id=e.node_id
+WHERE n.status='online' AND EXISTS (
+ SELECT 1 FROM plan_groups g JOIN node_members m ON g.group_id=m.group_id WHERE g.version_id=$1 AND m.node_id=n.id
+) ORDER BY e.node_id, array_position(ARRAY['vless_reality','hysteria2','anytls','trojan'], e.protocol)
+`
+
+type VisibleEndpointsRow struct {
+	NodeID           pgtype.UUID `json:"node_id"`
+	Protocol         string      `json:"protocol"`
+	Host             string      `json:"host"`
+	Port             int32       `json:"port"`
+	ServerName       string      `json:"server_name"`
+	RealityPublicKey pgtype.Text `json:"reality_public_key"`
+	RealityShortID   pgtype.Text `json:"reality_short_id"`
+	Flow             string      `json:"flow"`
+	ObfsPassword     string      `json:"obfs_password"`
+}
+
+func (q *Queries) VisibleEndpoints(ctx context.Context, versionID pgtype.UUID) ([]VisibleEndpointsRow, error) {
+	rows, err := q.db.Query(ctx, visibleEndpoints, versionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VisibleEndpointsRow{}
+	for rows.Next() {
+		var i VisibleEndpointsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Protocol,
+			&i.Host,
+			&i.Port,
+			&i.ServerName,
+			&i.RealityPublicKey,
+			&i.RealityShortID,
+			&i.Flow,
+			&i.ObfsPassword,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const visibleNodes = `-- name: VisibleNodes :many
 SELECT n.id,n.name,n.region,n.endpoint FROM nodes n
 WHERE n.status='online' AND EXISTS (

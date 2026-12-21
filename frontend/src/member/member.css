@@ -275,10 +275,16 @@
   background: var(--soft);
   border-radius: 12px;
 }
+/* 四个客户端：宽屏一行四个，中等宽度两两成行，避免 3+1 的孤行。 */
 .m-import-clients {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+@container (max-width:1000px) {
+  .m-import-clients {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .m-import .m-import-clients button {
   text-align: start;
@@ -327,6 +333,9 @@
 }
 .m-client-surge {
   background: linear-gradient(140deg, #1fbec8, #0767cd);
+}
+.m-client-links {
+  background: linear-gradient(140deg, #7a8699, #3c4656);
 }
 .m-import-manual {
   display: grid;

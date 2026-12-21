@@ -7,7 +7,7 @@
 |操作|请求|
 |---|---|
 |钱包|GET /wallet 返回各币种可用余额，GET /wallet/entries 返回分录流水|
-|充值|POST /wallet/deposits，请求头 Idempotency-Key，正文 amount、currency。单笔 1 至 1000000000|
+|充值|POST /wallet/deposits，请求头 Idempotency-Key，正文 amount、currency。单笔 1 至 DTROS_MAX_DEPOSIT（默认 1000000000）|
 |订单|GET /orders、GET /orders/{order}。套餐订单仍由 POST /orders 创建，见 [套餐与订阅](subscriptions.md)|
 |可用渠道|GET /payment-channels，只列出已启用的外部渠道|
 |余额支付|POST /orders/{order}/pay-balance，无正文。返回 subscription_id|
@@ -16,7 +16,7 @@
 
 余额支付只接受未过期的 pending 套餐订单，在一个事务内预留库存、扣款并履约。余额不足、库存售罄或订阅状态不符返回 409，订单保持 pending，余额和库存不变。充值订单不能用余额支付。
 
-外部支付把订单置为 paying，预留有限库存，并把截止时间延长到 30 分钟后。到账后资金先进入钱包，再自动扣款履约。以下情况资金留在钱包，可用于其他订单：
+外部支付把订单置为 paying，预留有限库存，并把截止时间延长到 DTROS_PAY_WINDOW_MINUTES（默认 30）分钟后。到账后资金先进入钱包，再自动扣款履约。以下情况资金留在钱包，可用于其他订单：
 
 - 订单在到账前被取消，或因超时被 Worker 置为 expired。
 - 支付先报失败、订单已转 failed，渠道之后又报成功。

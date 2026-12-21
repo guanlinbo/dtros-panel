@@ -143,6 +143,10 @@ func (s *Service) Reset(ctx context.Context, email, password, code string) error
 		if locked.Email != address || locked.Status != "active" {
 			return Denied
 		}
+		// 验证码发往该邮箱并已在本事务消费，等同于完成邮箱验证。管理员代建或改过邮箱的账户由此完成验证（决策 0016）。
+		if err = q.MarkVerified(ctx, u.ID); err != nil {
+			return err
+		}
 		return s.setPassword(ctx, q, u.ID, password)
 	})
 }

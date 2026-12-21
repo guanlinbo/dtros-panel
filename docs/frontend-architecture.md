@@ -39,6 +39,7 @@ Vite 默认转发到 http://127.0.0.1:8080。其他端口可设 DTROS_PROXY。Co
 |tests/site.spec.ts|公开站点 API 可用，测试价格对比需至少一个公开套餐|
 |tests/member.spec.ts|DTROS_MAILPIT 为本机 Mailpit 地址，注册无需审核或强制邀请，已配置可领取的试用套餐及可购付费套餐。测试会建立临时账号、工单、订阅和订单|
 |tests/admin.spec.ts|DTROS_E2E_ADMIN_EMAIL、DTROS_E2E_ADMIN_PASSWORD、DTROS_E2E_ADMIN_OTP，为当前隔离环境的一次性管理员登录信息|
+|tests/tools.spec.ts|DTROS_MAILPIT 以及 DTROS_E2E_ADMIN_EMAIL、DTROS_E2E_ADMIN_PASSWORD、DTROS_E2E_ADMIN_TOTP（Base32 密钥，测试按时间步自行计算动态码，每步只用一次，约 3 分钟）。管理员需 redeem.manage、users.manage、finance.adjust。测试生成兑换码、调账、补单并代建用户，只能用于隔离环境|
 |tests/inbox.spec.ts|临时管理员、Mailpit、DTROS_E2E_TEMPLATE_OTP 作为第二个有效动态码。缺少 ticket.replied 站内信模板时会创建模板，使用临时工单触发两次回复|
 
 例如在 frontend 运行 `DTROS_WEB_URL=http://127.0.0.1:8080 pnpm exec playwright test site.spec.ts`。其他测试按需提供环境变量。不要提交任何登录凭据、二维码或可用订阅地址。测试默认关闭引入敏感数据的跟踪和录像。

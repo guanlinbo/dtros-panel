@@ -1,0 +1,43 @@
+# 开发与生产共用的路由，由 Caddyfile 与 Caddyfile.prod 导入。
+@blocked path /metrics /metrics/* /debug /debug/*
+handle @blocked {
+    respond 404
+}
+redir /panel /panel/ 302
+handle_path /panel/* {
+    root * /srv/panel
+    header {
+        Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Cache-Control no-store
+    }
+    file_server {
+        hide *.md *.test.js
+    }
+}
+@backend path /api /api/* /health /health/*
+handle @backend {
+    reverse_proxy api:8080 {
+        header_up X-Real-IP {remote_host}
+    }
+}
+handle {
+    root * /srv/app
+    encode zstd gzip
+    header {
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Cache-Control no-cache
+    }
+    @assets path /assets/*
+    handle @assets {
+        header Cache-Control "public, max-age=31536000, immutable"
+        file_server
+    }
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -136,64 +136,71 @@ func prepare(ctx context.Context, q *db.Queries, user ID, r Request, settle bool
 
 func (s *Service) Checkout(ctx context.Context, user ID, key string, in Checkout) (Intent, error) {
 	var order db.Order
+	err := s.tx(ctx, func(q *db.Queries) error {
+		var err error
+		order, err = CheckoutTx(ctx, q, user, key, in)
+		return err
+	})
+	return Intent{order.ID, order.Number, order.State, order.Discount, order.Amount, order.Currency, order.ExpiresAt}, err
+}
+
+// CheckoutTx 在调用方事务内下单，供 Checkout 与自动续费共用。同一用户同一幂等键只产生一张订单，请求内容不同返回冲突。
+func CheckoutTx(ctx context.Context, q *db.Queries, user ID, key string, in Checkout) (db.Order, error) {
+	var order db.Order
 	r := in.Request
 	if !r.valid() || len(key) < 8 || len(key) > 128 || strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-		return Intent{}, auth.Invalid
+		return order, auth.Invalid
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return Intent{}, err
+		return order, err
 	}
 	hash := sha256.Sum256(payload)
-	err = s.tx(ctx, func(q *db.Queries) error {
-		if err := activeUser(ctx, q, user); err != nil {
-			return err
+	if err = activeUser(ctx, q, user); err != nil {
+		return order, err
+	}
+	order, err = q.Intent(ctx, db.IntentParams{UserID: user, IdempotencyKey: key})
+	if err == nil {
+		if !bytes.Equal(order.RequestHash, hash[:]) {
+			return order, auth.Conflict
 		}
-		var err error
-		order, err = q.Intent(ctx, db.IntentParams{UserID: user, IdempotencyKey: key})
-		if err == nil {
-			if !bytes.Equal(order.RequestHash, hash[:]) {
-				return auth.Conflict
-			}
-			return nil
+		return order, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return order, err
+	}
+	// 优惠券在订阅之前加锁，符合全局锁顺序。
+	var coupon db.Coupon
+	if in.Coupon != "" {
+		if coupon, err = promotion.Lock(ctx, q, in.Coupon); err != nil {
+			return order, err
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		// 优惠券在订阅之前加锁，符合全局锁顺序。
-		var coupon db.Coupon
-		if in.Coupon != "" {
-			if coupon, err = promotion.Lock(ctx, q, in.Coupon); err != nil {
-				return err
-			}
-		}
-		c, err := prepare(ctx, q, user, r, false)
+	}
+	c, err := prepare(ctx, q, user, r, false)
+	if err != nil {
+		return order, err
+	}
+	var discount int64
+	if coupon.ID.Valid {
+		discount, err = promotion.Discount(ctx, q, coupon, promotion.Target{User: user, Plan: c.target.PlanID, Subtotal: c.target.Price, Currency: c.target.Currency, Now: c.now})
 		if err != nil {
-			return err
+			return order, err
 		}
-		var discount int64
-		if coupon.ID.Valid {
-			discount, err = promotion.Discount(ctx, q, coupon, promotion.Target{User: user, Plan: c.target.PlanID, Subtotal: c.target.Price, Currency: c.target.Currency, Now: c.now})
-			if err != nil {
-				return err
-			}
+	}
+	data, err := json.Marshal(snapshot{r, user, c.row.VersionID, c.row.StartsAt})
+	if err != nil {
+		return order, err
+	}
+	order, err = q.NewIntent(ctx, db.NewIntentParams{Number: rand.Text(), UserID: user, Kind: r.Kind, VersionID: r.VersionID, SubscriptionID: r.SubscriptionID, Subtotal: c.target.Price, Discount: discount, Currency: c.target.Currency, Snapshot: data, IdempotencyKey: key, RequestHash: hash[:]})
+	if err != nil {
+		return order, err
+	}
+	if coupon.ID.Valid {
+		if err = promotion.Reserve(ctx, q, coupon.ID, order.ID); err != nil {
+			return order, err
 		}
-		data, err := json.Marshal(snapshot{r, user, c.row.VersionID, c.row.StartsAt})
-		if err != nil {
-			return err
-		}
-		order, err = q.NewIntent(ctx, db.NewIntentParams{Number: rand.Text(), UserID: user, Kind: r.Kind, VersionID: r.VersionID, SubscriptionID: r.SubscriptionID, Subtotal: c.target.Price, Discount: discount, Currency: c.target.Currency, Snapshot: data, IdempotencyKey: key, RequestHash: hash[:]})
-		if err != nil {
-			return err
-		}
-		if coupon.ID.Valid {
-			if err = promotion.Reserve(ctx, q, coupon.ID, order.ID); err != nil {
-				return err
-			}
-		}
-		return q.RecordIntent(ctx, db.RecordIntentParams{OrderID: order.ID, State: "pending", Reason: "checkout"})
-	})
-	return Intent{order.ID, order.Number, order.State, order.Discount, order.Amount, order.Currency, order.ExpiresAt}, err
+	}
+	return order, q.RecordIntent(ctx, db.RecordIntentParams{OrderID: order.ID, State: "pending", Reason: "checkout"})
 }
 
 // ApplyPaid 只供支付服务在同一事务内调用。任何错误都必须回滚外层事务。

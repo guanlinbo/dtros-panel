@@ -295,7 +295,7 @@ func (q *Queries) DueOrders(ctx context.Context) ([]Order, error) {
 }
 
 const enableChannel = `-- name: EnableChannel :execrows
-UPDATE payment_channels SET enabled=$2 WHERE id=$1 AND provider<>'balance'
+UPDATE payment_channels SET enabled=$2 WHERE id=$1 AND provider='mock'
 `
 
 type EnableChannelParams struct {
@@ -647,16 +647,17 @@ func (q *Queries) SetReserved(ctx context.Context, arg SetReservedParams) error 
 }
 
 const startPaying = `-- name: StartPaying :exec
-UPDATE orders SET state='paying',reserved=$2,expires_at=clock_timestamp()+interval '30 minutes' WHERE id=$1
+UPDATE orders SET state='paying',reserved=$2,expires_at=clock_timestamp()+make_interval(mins => $3::int) WHERE id=$1
 `
 
 type StartPayingParams struct {
 	ID       pgtype.UUID `json:"id"`
 	Reserved bool        `json:"reserved"`
+	Minutes  int32       `json:"minutes"`
 }
 
 func (q *Queries) StartPaying(ctx context.Context, arg StartPayingParams) error {
-	_, err := q.db.Exec(ctx, startPaying, arg.ID, arg.Reserved)
+	_, err := q.db.Exec(ctx, startPaying, arg.ID, arg.Reserved, arg.Minutes)
 	return err
 }
 

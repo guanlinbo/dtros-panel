@@ -7,12 +7,15 @@ import (
 
 	"dtros.panel/backend/internal/auth"
 	"dtros.panel/backend/internal/promotion"
+	"dtros.panel/backend/internal/redeem"
 )
 
 // PromotionAPI 挂载优惠券、邀请、佣金与提现接口。
 type PromotionAPI struct {
 	Identity  IdentityAPI
 	Promotion *promotion.Service
+	// Redeem 为空时不挂载兑换码接口。
+	Redeem *redeem.Service
 }
 
 type addCouponRequest struct {
@@ -50,6 +53,9 @@ type settingsRequest struct {
 
 func (api PromotionAPI) Mount(r chi.Router) {
 	id, s := api.Identity, api.Promotion
+	if api.Redeem != nil {
+		mountRedeem(r, id, api.Redeem)
+	}
 	approved := func(x call, otp string, fn func(auth.Approval) (any, error)) (any, error) {
 		p, err := approval(x, otp)
 		if err != nil {

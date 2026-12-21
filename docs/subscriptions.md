@@ -33,6 +33,7 @@
 |领取试用|POST /subscriptions/trial 提交 version_id。重复请求返回原订阅 ID，并发请求按用户串行|
 |订阅列表与详情|GET /subscriptions，GET /subscriptions/{id}。返回当期 quota_bytes、bonus_bytes、used_bytes 与 remaining_bytes。到期但 Worker 尚未落库的订阅显示为 expired|
 |状态|POST /subscriptions/{id}/state，action 为 pause、resume、auto_on、auto_off 或 revoke。暂停不顺延到期时间，revoke 为终态并撤销密钥|
+|自动续费|auto_on 只对可续费版本的 active 订阅生效。Worker 在到期前 24 小时内按当前版本价格从钱包余额续费（同手动续费路径，一个事务内下单、扣款、顺延），同一到期周期最多 3 次、间隔至少 8 小时；余额不足或版本不可续费时记录原因并发 subscription.renew_failed 站内信（同一原因只发一次），成功发 subscription.renewed。GET /subscriptions/{id}/renewal 返回最近一次尝试。见决策 0015|
 |订阅密钥|POST /subscriptions/{id}/key，rotate 为 true 时撤销旧密钥并返回新密钥，明文只返回这一次。false 只撤销|
 |设备|GET /subscriptions/{id}/history?kind=devices，POST /subscriptions/{id}/devices/revoke 提交 device_id|
 |历史|GET /subscriptions/{id}/history，kind 为 events、devices 或 access|
@@ -63,11 +64,11 @@ format 支持 json 与 text，结果位于统一 JSON 包装的 data 字段，�
 
 ## Worker
 
-Worker 每分钟执行一次 sweep_subscriptions：过期待支付订单、落库到期订阅并写入 deadline 事件、为已到期的流量周期补建当前窗口。停机多个月后也只补建当前窗口。访问判断按数据库当前时间计算，不依赖该任务准时运行。
+Worker 每分钟执行一次 sweep_subscriptions：先为到期窗口内开启自动续费的订阅从余额续费（每轮最多 20 个），再过期待支付订单、落库到期订阅并写入 deadline 事件、为已到期的流量周期补建当前窗口。停机多个月后也只补建当前窗口。访问判断按数据库当前时间计算，不依赖该任务准时运行。
 
 ## 一键导入订阅
 
-1. 管理员在「节点管理」登记明确支持 Trojan over TLS 的端点，格式为 `trojan://host.example:443`。使用具备可信证书的域名，不在地址中放密码、路径或查询参数。节点必须支持面板的用户凭证，归属套餐授权组且心跳在线。普通 host:port 缺少协议描述，不会自动转换。
+1. 节点上报协议端点后（一键安装自动完成，见 [节点](nodes.md)），每个节点按 VLESS+REALITY、Hysteria2、AnyTLS、Trojan 顺序导出，选择组默认选中首个 REALITY。Clash（mihomo）与 sing-box 输出全部四种，Surge 只输出 Trojan（其余协议字段未经官方手册确认）。links 格式为 Base64 编码的分享链接列表（vless://、hysteria2://、anytls://、trojan://），供 v2rayN、Shadowrocket、Hiddify 等按订阅地址添加，参数依据 Xray-core 讨论 #716、Hysteria2 URI Scheme、anytls-go uri_scheme 与 trojan-go URL 草案；页面对该格式只复制地址，不调用未经确认的 URL Scheme。证书均由公共 CA 签发，配置不含跳过校验或指纹。节点未上报端点时，沿用「节点管理」登记的 `trojan://host.example:443` 端点。节点必须归属套餐授权组且心跳在线。
 2. 在「我的订阅」打开有效订阅，首次生成凭证。点击客户端名称，按客户端提示确认。也可以选择格式后复制订阅地址或显示二维码。未安装客户端时使用手动添加。仅支持已配置的节点，空列表返回 503。开发回环地址只能在同一主机上使用，跨设备导入需要客户端可访问的 HTTPS 域名。
 3. 浏览器以 Bearer 请求 GET /subscriptions/{subscription}/imports，带 X-Device-ID 小写标准 UUID。返回可用节点数及加密凭据。GET /subscription/import/{format}/{token} 直接返回客户端配置。支持 clash、sing-box、surge，分别生成 YAML、JSON 和配置文本。sing-box 配置使用本机 127.0.0.1:2080 混合入站。URL Scheme 参考 [Clash Verge Rev](https://www.clashverge.dev/guide/url_schemes.html)、[sing-box](https://sing-box.sagernet.org/clients/general/) 与 [Surge](https://manual.nssurge.com/tools/url-scheme.html)。
 4. 每次下载沿用原有订阅权限校验。导入地址绑定签发时的设备标识，同一地址在多台设备上仍被视作一个标识。设备管理可撤销该授权。重置或撤销订阅密钥会使全部旧地址失效。地址、二维码和下载文件都是敏感信息，不能分享、记录原始请求路径或提交到版本库。密钥环轮换时需保留解密旧凭据的密钥。

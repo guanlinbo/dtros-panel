@@ -14,7 +14,8 @@ if [ ! -e .env ]; then
         set -C
         db_password=$(openssl rand -hex 24)
         auth_keys=$(openssl rand -hex 32)
-        printf 'POSTGRES_PASSWORD=%s\nDTROS_AUTH_KEYS=%s\nPANEL_PORT=8080\n' "$db_password" "$auth_keys" > .env
+        printf 'POSTGRES_PASSWORD=%s\nDTROS_AUTH_KEYS=%s\nDTROS_DB_MIGRATE_PASSWORD=%s\nDTROS_DB_API_PASSWORD=%s\nDTROS_DB_WORKER_PASSWORD=%s\nPANEL_PORT=8080\n' \
+            "$db_password" "$auth_keys" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
     )
 fi
 make up

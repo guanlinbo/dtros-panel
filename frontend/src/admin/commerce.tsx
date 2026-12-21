@@ -15,6 +15,8 @@ import {
   useAccess,
   Secret,
 } from './kit'
+import { CompleteOrder, completable } from './AdminTools'
+import { RedeemCodes } from './RedeemCodes'
 
 type Channel = Result<'ChannelsResult'>[number]
 type Reconcile = Result<'ReconciliationsResult'>[number]
@@ -32,6 +34,8 @@ export function Finance() {
     (r) => r.id,
   )
   const [detail, show] = useState<Order>()
+  const [manual, complete] = useState<Order>()
+  const finance = useAccess('finance.adjust')
   const [channel, edit] = useState<Channel | 'new'>()
   const [resolution, resolve] = useState<Reconcile>()
   const reports = useAccess('reports.read')
@@ -196,6 +200,17 @@ export function Finance() {
           <span>
             {t('支付截止', 'Payment deadline')} · {date(detail.expires_at)}
           </span>
+          {finance && completable(detail) && (
+            <button
+              type="button"
+              onClick={() => {
+                complete(detail)
+                show(undefined)
+              }}
+            >
+              {t('人工补单', 'Record offline payment')}
+            </button>
+          )}
           {detail.state === 'completed' && detail.kind !== 'deposit' && (
             <>
               <p>
@@ -210,6 +225,9 @@ export function Finance() {
             </>
           )}
         </Modal>
+      )}
+      {manual && (
+        <CompleteOrder order={manual} close={() => complete(undefined)} reload={orders.reload} />
       )}
       {channel && (
         <Modal
@@ -509,6 +527,7 @@ export function Marketing() {
         </Load>
         {coupons.nav}
       </section>
+      <RedeemCodes />
       <section className="card">
         <Load res={settings}>
           {(s) => (

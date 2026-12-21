@@ -71,7 +71,8 @@ func TestBilling(t *testing.T) {
 	var balanceChannel auth.ID
 	requireOK(t, c.pool.QueryRow(ctx, "SELECT id FROM payment_channels WHERE provider='balance'").Scan(&balanceChannel))
 	c.call(t, "PATCH", "admin/payment-channels/"+balanceChannel.String(), admin, body{"enabled": false, "otp": next()}, 404)
-	if n := len(decode[[]any](t, c.call(t, "GET", "admin/payment-channels", admin, nil, 200))); n != 2 {
+	// 余额、人工补单（决策 0016，停用且不可启用）两个内置渠道加新建的 mock 渠道。
+	if n := len(decode[[]any](t, c.call(t, "GET", "admin/payment-channels", admin, nil, 200))); n != 3 {
 		t.Fatalf("%d channels", n)
 	}
 
@@ -88,6 +89,7 @@ func TestBilling(t *testing.T) {
 	c.callWith(t, idem("alice-deposit-1"), "POST", "wallet/deposits", alice, body{"amount": "6000", "currency": "USD"}, 409)
 	c.callWith(t, idem("alice-deposit-2"), "POST", "wallet/deposits", alice, body{"amount": "0", "currency": "USD"}, 400)
 	c.callWith(t, idem("alice-deposit-3"), "POST", "wallet/deposits", alice, body{"amount": "10", "currency": "usd"}, 400)
+	c.callWith(t, idem("alice-deposit-4"), "POST", "wallet/deposits", alice, body{"amount": "1000000001", "currency": "USD"}, 400)
 	c.call(t, "POST", "orders/"+deposit.ID.String()+"/payments", alice, body{"channel_id": channel}, 409)
 	c.call(t, "POST", "orders/"+deposit.ID.String()+"/pay-balance", alice, nil, 409)
 	c.call(t, "PATCH", "admin/payment-channels/"+channel.String(), admin, body{"enabled": true, "otp": next()}, 200)
@@ -98,11 +100,25 @@ func TestBilling(t *testing.T) {
 		return decode[billing.Payment](t, c.call(t, "POST", "orders/"+order.String()+"/payments", access, body{"channel_id": channel}, 200))
 	}
 	payment := start(alice, deposit.ID)
+	// 外部支付截止时间按配置延长（默认 30 分钟）。
+	var window float64
+	requireOK(t, c.pool.QueryRow(t.Context(), "SELECT extract(epoch FROM expires_at-clock_timestamp())/60 FROM orders WHERE id=$1", deposit.ID).Scan(&window))
+	if window < 29 || window > 30.01 {
+		t.Fatalf("payment window %.2f minutes", window)
+	}
 	if again := start(alice, deposit.ID); again.ID != payment.ID || payment.State != "pending" || payment.Fee != 125 {
 		t.Fatalf("payment %+v / %+v", payment, again)
 	}
 	c.call(t, "POST", "orders/"+deposit.ID.String()+"/payments", alice, body{"channel_id": balanceChannel}, 400)
 	c.call(t, "POST", "orders/"+deposit.ID.String()+"/payments", bob, body{"channel_id": channel}, 404)
+	// 支付中途换用另一个已启用渠道：409，原支付保持不变。
+	other := decode[struct{ ID auth.ID }](t, c.call(t, "POST", "admin/payment-channels", admin, body{"name": "mock-b", "secret_ref": "mock", "fee_bps": 0, "otp": next()}, 200)).ID
+	c.call(t, "PATCH", "admin/payment-channels/"+other.String(), admin, body{"enabled": true, "otp": next()}, 200)
+	c.call(t, "POST", "orders/"+deposit.ID.String()+"/payments", alice, body{"channel_id": other}, 409)
+	if again := start(alice, deposit.ID); again.ID != payment.ID {
+		t.Fatalf("channel switch replaced payment %+v", again)
+	}
+	reset()
 	success := func(id string, p billing.Payment) billing.Event {
 		return billing.Event{EventID: id, ExternalID: p.ExternalID, State: "succeeded", Amount: p.Amount, Currency: p.Currency}
 	}

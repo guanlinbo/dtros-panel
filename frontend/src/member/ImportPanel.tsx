@@ -8,6 +8,7 @@ import {
   EyeOff,
   Import as ImportIcon,
   KeyRound,
+  Link as LinkIcon,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -89,7 +90,13 @@ function Links({ sub, busy }: { sub: Sub; busy: boolean }) {
           headers: { 'X-Device-ID': deviceID(localStorage, sub.id) },
           signal: ctrl.signal,
         })
-        if (!Number.isSafeInteger(data.available) || data.available < 0 || !data.token) throw new Error()
+        if (
+          !Number.isSafeInteger(data.available) ||
+          data.available < 0 ||
+          !data.token ||
+          !clients.every((c) => Number.isSafeInteger(data.formats?.[c.format]))
+        )
+          throw new Error()
         importAddress(location.origin, 'clash', data.token)
         if (!ctrl.signal.aborted) setLink(data)
       } catch (e) {
@@ -158,20 +165,45 @@ function Links({ sub, busy }: { sub: Sub; busy: boolean }) {
     <>
       <div className="m-import-clients">
         {clients.map((c) => {
-          const Icon = { clash: Cat, 'sing-box': Box, surge: Waves }[c.format]
+          const Icon = { clash: Cat, 'sing-box': Box, surge: Waves, links: LinkIcon }[c.format]
+          // 有节点但该格式无法表达任何协议（例如 Surge 只支持 Trojan），单独说明原因。
+          const unsupported = link.available > 0 && link.formats[c.format] === 0
           return (
             <button
               key={c.format}
               type="button"
-              disabled={busy || !link.available}
+              disabled={busy || !link.formats[c.format]}
               aria-label={t('一键导入到 ', 'Import into ', '一鍵匯入到 ') + c.name}
               onClick={() => {
                 select(c.format)
                 show(undefined)
                 setAttempt(c.name)
                 const address = importAddress(location.origin, c.format, link.token)
+                const scheme = clientScheme(c.format, address, sub.name)
+                if (!scheme) {
+                  setAttempt('')
+                  navigator.clipboard
+                    .writeText(address)
+                    .then(() =>
+                      toast(
+                        t(
+                          '订阅地址已复制，请在客户端中添加订阅。',
+                          'Subscription URL copied. Add it as a subscription in the app.',
+                        ),
+                      ),
+                    )
+                    .catch(() =>
+                      toast(
+                        t(
+                          '剪贴板不可用，点击眼睛图标后可手动复制。',
+                          'Clipboard unavailable. Reveal the URL to copy it manually.',
+                        ),
+                      ),
+                    )
+                  return
+                }
                 try {
-                  window.location.assign(clientScheme(c.format, address, sub.name))
+                  window.location.assign(scheme)
                 } catch {
                   setAttempt('')
                   toast(
@@ -188,7 +220,15 @@ function Links({ sub, busy }: { sub: Sub; busy: boolean }) {
               </span>
               <span>
                 <strong>{c.name}</strong>
-                <small className="muted">{c.platform}</small>
+                <small className="muted">
+                  {unsupported
+                    ? t(
+                        '当前节点未开启该客户端支持的协议',
+                        'No node offers a protocol this app supports',
+                        '目前節點未開啟該用戶端支援的協定',
+                      )
+                    : c.platform}
+                </small>
               </span>
               <ArrowUpRight aria-hidden="true" />
             </button>
@@ -231,7 +271,11 @@ function Links({ sub, busy }: { sub: Sub; busy: boolean }) {
           }}
         >
           {clients.map((c) => (
-            <option key={c.format} value={c.format}>
+            <option
+              key={c.format}
+              value={c.format}
+              disabled={link.available > 0 && link.formats[c.format] === 0}
+            >
               {c.format === 'clash' ? 'Clash / Mihomo' : c.name}
             </option>
           ))}

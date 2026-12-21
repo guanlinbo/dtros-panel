@@ -49,3 +49,10 @@ AND s.starts_at<=clock_timestamp() AND (s.expires_at IS NULL OR s.expires_at>clo
 UPDATE devices d SET device_label=$1 FROM subscriptions s
 WHERE d.id=$2 AND d.subscription_id=$3 AND d.revoked_at IS NULL
 AND s.id=d.subscription_id AND s.user_id=$4 AND s.state<>'revoked';
+
+-- name: VisibleEndpoints :many
+SELECT e.node_id,e.protocol,e.host,e.port,e.server_name,e.reality_public_key,e.reality_short_id,e.flow,e.obfs_password
+FROM node_endpoints e JOIN nodes n ON n.id=e.node_id
+WHERE n.status='online' AND EXISTS (
+ SELECT 1 FROM plan_groups g JOIN node_members m ON g.group_id=m.group_id WHERE g.version_id=$1 AND m.node_id=n.id
+) ORDER BY e.node_id, array_position(ARRAY['vless_reality','hysteria2','anytls','trojan'], e.protocol);

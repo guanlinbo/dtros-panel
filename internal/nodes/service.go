@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "dtros.panel/backend/database/generated"
@@ -20,16 +21,39 @@ import (
 
 type ID = auth.ID
 
+// Options 为节点令牌有效天数与心跳超时秒数，零值取默认 365 天与 120 秒。
+// 节点每 15 秒心跳一次，超时至少 45 秒，避免一次丢包即判离线。
+type Options struct {
+	TokenDays      int32
+	OfflineSeconds int32
+}
+
+const (
+	defaultTokenDays      = 365
+	defaultOfflineSeconds = 120
+)
+
+func (o Options) withDefaults() Options {
+	if o.TokenDays == 0 {
+		o.TokenDays = defaultTokenDays
+	}
+	if o.OfflineSeconds == 0 {
+		o.OfflineSeconds = defaultOfflineSeconds
+	}
+	return o
+}
+
 type Service struct {
 	pool  *pgxpool.Pool
 	q     *db.Queries
 	admin *auth.Service
 	ring  *keys.Ring
 	now   func() time.Time
+	opts  Options
 }
 
-func New(pool *pgxpool.Pool, admin *auth.Service, ring *keys.Ring) *Service {
-	return &Service{pool, db.New(pool), admin, ring, time.Now}
+func New(pool *pgxpool.Pool, admin *auth.Service, ring *keys.Ring, opts Options) *Service {
+	return &Service{pool, db.New(pool), admin, ring, time.Now, opts.withDefaults()}
 }
 
 func (s *Service) tx(ctx context.Context, fn func(*db.Queries) error) error {
@@ -96,7 +120,7 @@ func (s *Service) AddNode(ctx context.Context, a auth.Actor, proof auth.Approval
 			return "", err
 		}
 		out = Created{id, token()}
-		return id.String(), q.AddNodeCredential(ctx, db.AddNodeCredentialParams{NodeID: id, Digest: digest(out.Token)})
+		return id.String(), q.AddNodeCredential(ctx, db.AddNodeCredentialParams{NodeID: id, Digest: digest(out.Token), Days: s.opts.TokenDays})
 	})
 	return out, err
 }
@@ -112,7 +136,7 @@ func (s *Service) Rotate(ctx context.Context, a auth.Actor, proof auth.Approval,
 			return "", err
 		}
 		out.Token = token()
-		return id.String(), q.AddNodeCredential(ctx, db.AddNodeCredentialParams{NodeID: id, Digest: digest(out.Token)})
+		return id.String(), q.AddNodeCredential(ctx, db.AddNodeCredentialParams{NodeID: id, Digest: digest(out.Token), Days: s.opts.TokenDays})
 	})
 	return out, err
 }
@@ -154,11 +178,49 @@ func (s *Service) Member(ctx context.Context, a auth.Actor, proof auth.Approval,
 	})
 }
 
-func (s *Service) Nodes(ctx context.Context, a auth.Actor, cursor ID) ([]db.AdminNodesRow, error) {
+// AdminNode 是管理端节点行，附带节点自报的协议端点（不含混淆密码与 REALITY 参数）。
+type AdminNode struct {
+	db.AdminNodesRow
+	Protocols []NodeProtocol `json:"protocols"`
+}
+
+// NodeProtocol 为管理端展示的端点摘要。
+type NodeProtocol struct {
+	Protocol   string             `json:"protocol"`
+	Host       string             `json:"host"`
+	Port       int32              `json:"port"`
+	ServerName string             `json:"server_name"`
+	ReportedAt pgtype.Timestamptz `json:"reported_at"`
+}
+
+func (s *Service) Nodes(ctx context.Context, a auth.Actor, cursor ID) ([]AdminNode, error) {
 	if err := s.admin.Check(ctx, a, "nodes.manage"); err != nil {
 		return nil, err
 	}
-	return s.q.AdminNodes(ctx, cursor)
+	rows, err := s.q.AdminNodes(ctx, cursor)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]ID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	endpoints, err := s.q.AdminNodeEndpoints(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byNode := map[ID][]NodeProtocol{}
+	for _, e := range endpoints {
+		byNode[e.NodeID] = append(byNode[e.NodeID], NodeProtocol{Protocol: e.Protocol, Host: e.Host, Port: e.Port, ServerName: e.ServerName, ReportedAt: e.ReportedAt})
+	}
+	out := make([]AdminNode, len(rows))
+	for i, r := range rows {
+		out[i] = AdminNode{AdminNodesRow: r, Protocols: byNode[r.ID]}
+		if out[i].Protocols == nil {
+			out[i].Protocols = []NodeProtocol{}
+		}
+	}
+	return out, nil
 }
 
 // Authenticate 校验节点令牌。未知、过期和已撤销的令牌统一拒绝。
@@ -208,7 +270,7 @@ func (s *Service) Users(ctx context.Context, n db.Node) ([]User, error) {
 
 // Sweep 把心跳超时的节点置为离线，并预建流量分区。
 func (s *Service) Sweep(ctx context.Context) error {
-	if _, err := s.q.MarkOffline(ctx); err != nil {
+	if _, err := s.q.MarkOffline(ctx, s.opts.OfflineSeconds); err != nil {
 		return err
 	}
 	_, err := s.q.EnsurePartitions(ctx, 2)
